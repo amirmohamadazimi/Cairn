@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Focus preferences and daily goal configuration owned by a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name shown inside the workspace."
+        },
+        "dailyGoalMinutes": {
+          "type": "number",
+          "description": "Target focused minutes per day (15 to 720)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["ownerId", "displayName", "dailyGoalMinutes", "createdAt", "updatedAt"]
+    },
+    "FocusTag": {
+      "title": "FocusTag",
+      "description": "A reusable tag with a mineral accent color for categorizing focus tasks.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the tag owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Short tag label (1 to 32 characters)."
+        },
+        "color": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex color code for charts and stone accents."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the tag was created."
+        }
+      },
+      "required": ["ownerId", "name", "color", "createdAt"]
+    },
+    "FocusSession": {
+      "title": "FocusSession",
+      "description": "A logged focus session tied to a task, tags, duration, and awarded mineral stone.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the session owner."
+        },
+        "taskTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Description of the focused task."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 5 tag names attached to this logged task."
+        },
+        "durationMinutes": {
+          "type": "number",
+          "description": "Actual minutes focused (1 to 480)."
+        },
+        "targetMinutes": {
+          "type": "number",
+          "description": "Planned session duration in minutes (1 to 480)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed", "abandoned"],
+          "description": "Outcome of the focus session."
+        },
+        "celestialType": {
+          "type": "string",
+          "enum": ["meteor", "star", "sun", "jupiter", "nebula", "wormhole"],
+          "description": "Celestial object earned in the sky for this focus session."
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Local calendar date key in YYYY-MM-DD format."
+        },
+        "startedAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds when the session started."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the session was logged."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when metadata was last edited."
+        }
+      },
+      "required": [
+        "ownerId",
+        "taskTitle",
+        "tags",
+        "durationMinutes",
+        "targetMinutes",
+        "status",
+        "celestialType",
+        "dateKey",
+        "startedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user workspace settings and daily focus goal."
+    },
+    "/users/{userId}/tags/{tagId}": {
+      "schema": { "$ref": "#/entities/FocusTag" },
+      "description": "Reusable task tags belonging to the user."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/FocusSession" },
+      "description": "Logged daily focus sessions and stacked stones belonging to the user."
+    }
+  }
+}

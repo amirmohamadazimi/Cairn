@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildConsistencyGrid,
+  buildDailySeries,
+  buildTagBreakdown,
+  calculateStreak,
+  createSeedData,
+  determineCelestialType,
+  formatClock,
+  formatDateKey,
+  formatMinutes,
+  getAstralRank,
+  normalizeCelestialType,
+  normalizeTagList,
+  validateSessionDraft,
+} from './focusEngine';
+import type { FocusSession } from '../types/focus';
+
+test('determineCelestialType maps focus durations to sky objects and abandoned to meteor', () => {
+  assert.equal(determineCelestialType(15, 'completed'), 'star');
+  assert.equal(determineCelestialType(25, 'completed'), 'sun');
+  assert.equal(determineCelestialType(45, 'completed'), 'jupiter');
+  assert.equal(determineCelestialType(60, 'completed'), 'nebula');
+  assert.equal(determineCelestialType(90, 'completed'), 'wormhole');
+  assert.equal(determineCelestialType(60, 'abandoned'), 'meteor');
+});
+
+test('normalizeCelestialType migrates legacy stone types cleanly', () => {
+  assert.equal(normalizeCelestialType('quartz', 90, 'completed'), 'wormhole');
+  assert.equal(normalizeCelestialType('serpentine', 45, 'completed'), 'jupiter');
+  assert.equal(normalizeCelestialType('pebble', 10, 'abandoned'), 'meteor');
+  assert.equal(normalizeCelestialType('wormhole', 90, 'completed'), 'wormhole');
+});
+
+test('getAstralRank computes progression cleanly across boundaries', () => {
+  const t1 = getAstralRank(90);
+  assert.equal(t1.name, 'Stargazer');
+  assert.equal(t1.progressPercent, 50);
+
+  const t2 = getAstralRank(180);
+  assert.equal(t2.name, 'Navigator');
+  assert.equal(t2.progressPercent, 0);
+
+  const maxTier = getAstralRank(5000);
+  assert.equal(maxTier.name, 'Cosmographer');
+  assert.equal(maxTier.nextTierMinutes, null);
+  assert.equal(maxTier.progressPercent, 100);
+});
+
+test('calculateStreak counts consecutive days ending today or yesterday and tracks longest', () => {
+  const ref = new Date(2026, 11, 12, 12, 0, 0);
+  const make = (
+    id: string,
+    dateKey: string,
+    status: 'completed' | 'abandoned' = 'completed'
+  ): FocusSession => ({
+    id,
+    taskTitle: 'Task',
+    tags: ['Deep Work'],
+    durationMinutes: 25,
+    targetMinutes: 25,
+    status,
+    celestialType: determineCelestialType(25, status),
+    dateKey,
+    startedAtMs: ref.getTime(),
+  });
+
+  const sessions: FocusSession[] = [
+    make('1', '2026-12-11'),
+    make('2', '2026-12-10'),
+    make('3', '2026-12-09'),
+    make('4', '2026-12-04'),
+    make('5', '2026-12-03'),
+    make('6', '2026-12-02'),
+    make('7', '2026-12-01'),
+    make('8', '2026-12-12', 'abandoned'),
+  ];
+
+  const streak = calculateStreak(sessions, ref);
+  assert.equal(streak.currentStreak, 3);
+  assert.equal(streak.longestStreak, 4);
+  assert.equal(streak.activeDaysTotal, 7);
+});
+
+test('buildDailySeries and buildTagBreakdown aggregate completed sessions accurately', () => {
+  const ref = new Date(2026, 11, 12, 12, 0, 0);
+  const { tags, sessions } = createSeedData(ref);
+  const series = buildDailySeries(sessions, 7, ref);
+
+  assert.equal(series.length, 7);
+  const todayPoint = series[series.length - 1];
+  assert.equal(todayPoint.dateKey, formatDateKey(ref));
+  assert.equal(todayPoint.totalMinutes, 85); // 45 + 25 + 15
+  assert.equal(todayPoint.completedCount, 3);
+
+  const breakdown = buildTagBreakdown(sessions, tags);
+  assert.ok(breakdown.length >= 4);
+  const totalShare = breakdown.reduce((sum, item) => sum + item.sharePercent, 0);
+  assert.ok(totalShare >= 98 && totalShare <= 102);
+});
+
+test('buildConsistencyGrid returns 28 daily cells with intensity 0..4', () => {
+  const ref = new Date(2026, 11, 12, 12, 0, 0);
+  const { sessions } = createSeedData(ref);
+  const grid = buildConsistencyGrid(sessions, 90, ref);
+  assert.equal(grid.length, 28);
+  const todayCell = grid[27];
+  assert.equal(todayCell.totalMinutes, 85);
+  assert.equal(todayCell.intensity, 3);
+});
+
+test('validateSessionDraft enforces required title, at least one tag, and bounded duration', () => {
+  const emptyTitle = validateSessionDraft({
+    taskTitle: '   ',
+    tags: ['Deep Work'],
+    durationMinutes: 25,
+    targetMinutes: 25,
+    status: 'completed',
+    dateKey: '2026-12-12',
+    startedAtMs: Date.now(),
+  });
+  assert.equal(emptyTitle.valid, false);
+
+  const noTags = validateSessionDraft({
+    taskTitle: 'Write tests',
+    tags: [],
+    durationMinutes: 25,
+    targetMinutes: 25,
+    status: 'completed',
+    dateKey: '2026-12-12',
+    startedAtMs: Date.now(),
+  });
+  assert.equal(noTags.valid, false);
+
+  const valid = validateSessionDraft({
+    taskTitle: '  Ship   feature  ',
+    tags: ['Deep Work', 'deep work', 'Design', 'A', 'B', 'C', 'D'],
+    durationMinutes: 30,
+    targetMinutes: 30,
+    status: 'completed',
+    dateKey: '2026-12-12',
+    startedAtMs: Date.now(),
+  });
+  assert.equal(valid.valid, true);
+  if (valid.valid) {
+    assert.equal(valid.sanitized.taskTitle, 'Ship feature');
+    assert.equal(valid.sanitized.tags.length, 5);
+  }
+});
+
+test('format helpers format clocks, minutes, and deduplicated tags cleanly', () => {
+  assert.equal(formatClock(1500), '25:00');
+  assert.equal(formatClock(65), '01:05');
+  assert.equal(formatMinutes(45), '45m');
+  assert.equal(formatMinutes(120), '2h');
+  assert.equal(formatMinutes(135), '2h 15m');
+  assert.deepEqual(normalizeTagList([' Design ', 'design', 'Writing']), ['Design', 'Writing']);
+});

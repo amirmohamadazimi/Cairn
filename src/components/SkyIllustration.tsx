@@ -1,0 +1,700 @@
+import React from 'react';
+import type { CelestialType, FocusSession } from '../types/focus';
+import { CELESTIAL_CATALOG } from '../utils/focusEngine';
+
+function hashString(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+/**
+ * Curated celestial anchor coordinates (normalized 0..1 within the sky viewport)
+ * designed so 1 to 8 objects sit harmoniously like an astronomical chart without overlap.
+ */
+const SKY_ANCHORS: readonly [number, number][] = [
+  [0.5, 0.48],
+  [0.26, 0.34],
+  [0.76, 0.36],
+  [0.34, 0.68],
+  [0.72, 0.67],
+  [0.52, 0.24],
+  [0.19, 0.56],
+  [0.83, 0.52],
+  [0.5, 0.78],
+];
+
+const BACKGROUND_STARS: readonly { x: number; y: number; r: number; o: number }[] = [
+  { x: 0.08, y: 0.14, r: 0.9, o: 0.45 },
+  { x: 0.16, y: 0.22, r: 1.2, o: 0.6 },
+  { x: 0.24, y: 0.11, r: 0.8, o: 0.35 },
+  { x: 0.37, y: 0.16, r: 1.1, o: 0.5 },
+  { x: 0.46, y: 0.09, r: 0.9, o: 0.4 },
+  { x: 0.62, y: 0.13, r: 1.3, o: 0.65 },
+  { x: 0.74, y: 0.18, r: 0.9, o: 0.4 },
+  { x: 0.88, y: 0.12, r: 1.1, o: 0.55 },
+  { x: 0.92, y: 0.28, r: 0.8, o: 0.35 },
+  { x: 0.11, y: 0.44, r: 1.0, o: 0.45 },
+  { x: 0.14, y: 0.78, r: 1.2, o: 0.5 },
+  { x: 0.27, y: 0.85, r: 0.8, o: 0.35 },
+  { x: 0.43, y: 0.86, r: 1.0, o: 0.4 },
+  { x: 0.64, y: 0.84, r: 1.1, o: 0.5 },
+  { x: 0.85, y: 0.79, r: 0.9, o: 0.45 },
+  { x: 0.91, y: 0.62, r: 1.1, o: 0.55 },
+  { x: 0.57, y: 0.38, r: 0.8, o: 0.35 },
+  { x: 0.39, y: 0.49, r: 0.9, o: 0.4 },
+];
+
+interface RenderBodyProps {
+  type: CelestialType;
+  cx: number;
+  cy: number;
+  scale: number;
+  uid: string;
+}
+
+const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, uid }) => {
+  switch (type) {
+    case 'star': {
+      const r = 13 * scale;
+      const inner = 3.2 * scale;
+      const diag = 6.2 * scale;
+      return (
+        <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
+          <circle r={r * 1.45} fill={`url(#${uid}-glow-star)`} />
+          {/* Diagonal secondary rays */}
+          <path
+            d={`M 0 ${(-diag).toFixed(1)} L ${(inner * 0.65).toFixed(1)} ${(-inner * 0.65).toFixed(1)} L ${diag.toFixed(1)} 0 L ${(inner * 0.65).toFixed(1)} ${(inner * 0.65).toFixed(1)} L 0 ${diag.toFixed(1)} L ${(-inner * 0.65).toFixed(1)} ${(inner * 0.65).toFixed(1)} L ${(-diag).toFixed(1)} 0 L ${(-inner * 0.65).toFixed(1)} ${(-inner * 0.65).toFixed(1)} Z`}
+            fill="#FDE047"
+            opacity="0.55"
+            transform="rotate(45)"
+          />
+          {/* Primary 4-point diamond star */}
+          <path
+            d={`M 0 ${(-r).toFixed(1)} Q ${inner.toFixed(1)} ${(-inner).toFixed(1)} ${r.toFixed(1)} 0 Q ${inner.toFixed(1)} ${inner.toFixed(1)} 0 ${r.toFixed(1)} Q ${(-inner).toFixed(1)} ${inner.toFixed(1)} ${(-r).toFixed(1)} 0 Q ${(-inner).toFixed(1)} ${(-inner).toFixed(1)} 0 ${(-r).toFixed(1)} Z`}
+            fill={`url(#${uid}-fill-star)`}
+          />
+          <circle r={2.2 * scale} fill="#FFFFFF" />
+        </g>
+      );
+    }
+
+    case 'sun': {
+      const r = 13 * scale;
+      const rayInner = r + 3 * scale;
+      const rayOuter = r + 8 * scale;
+      const rays = Array.from({ length: 8 }, (_, i) => {
+        const angle = (i * Math.PI) / 4;
+        const len = i % 2 === 0 ? rayOuter : rayOuter - 2.2 * scale;
+        return {
+          x1: Math.cos(angle) * rayInner,
+          y1: Math.sin(angle) * rayInner,
+          x2: Math.cos(angle) * len,
+          y2: Math.sin(angle) * len,
+        };
+      });
+      return (
+        <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
+          <circle r={r * 2.1} fill={`url(#${uid}-glow-sun)`} />
+          {rays.map((ray, i) => (
+            <line
+              key={i}
+              x1={ray.x1.toFixed(1)}
+              y1={ray.y1.toFixed(1)}
+              x2={ray.x2.toFixed(1)}
+              y2={ray.y2.toFixed(1)}
+              stroke="#FDBA74"
+              strokeWidth={Math.max(1, 1.5 * scale)}
+              strokeLinecap="round"
+              opacity={i % 2 === 0 ? 0.9 : 0.55}
+            />
+          ))}
+          <circle r={r} fill={`url(#${uid}-fill-sun)`} />
+          <circle
+            cx={(-r * 0.25).toFixed(1)}
+            cy={(-r * 0.25).toFixed(1)}
+            r={r * 0.42}
+            fill="#FEF9C3"
+            opacity="0.55"
+          />
+        </g>
+      );
+    }
+
+    case 'jupiter': {
+      const r = 17.5 * scale;
+      const clipId = `${uid}-jup-${Math.round(cx)}-${Math.round(cy)}`;
+      return (
+        <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
+          <defs>
+            <clipPath id={clipId}>
+              <circle r={r} />
+            </clipPath>
+          </defs>
+          <circle r={r * 1.55} fill={`url(#${uid}-glow-jupiter)`} />
+          {/* Back orbital ring arc */}
+          <ellipse
+            rx={r * 1.62}
+            ry={r * 0.34}
+            fill="none"
+            stroke="#FDE68A"
+            strokeWidth={Math.max(0.8, 1.1 * scale)}
+            opacity="0.38"
+            transform="rotate(-16)"
+          />
+          {/* Gas giant body + curved cloud bands */}
+          <circle r={r} fill={`url(#${uid}-fill-jupiter)`} />
+          <g clipPath={`url(#${clipId})`} transform="rotate(-14)">
+            <rect x={-r * 1.2} y={-r * 0.72} width={r * 2.4} height={r * 0.24} fill="#FEF3C7" opacity="0.6" />
+            <rect x={-r * 1.2} y={-r * 0.34} width={r * 2.4} height={r * 0.26} fill="#C2410C" opacity="0.58" />
+            <rect x={-r * 1.2} y={-r * 0.02} width={r * 2.4} height={r * 0.22} fill="#FDE68A" opacity="0.52" />
+            <rect x={-r * 1.2} y={r * 0.26} width={r * 2.4} height={r * 0.26} fill="#9A3412" opacity="0.52" />
+            <rect x={-r * 1.2} y={r * 0.58} width={r * 2.4} height={r * 0.22} fill="#FDBA74" opacity="0.45" />
+            {/* Great Red Spot */}
+            <ellipse
+              cx={r * 0.26}
+              cy={r * 0.35}
+              rx={r * 0.26}
+              ry={r * 0.14}
+              fill="#DC2626"
+              opacity="0.82"
+            />
+            <ellipse
+              cx={r * 0.24}
+              cy={r * 0.34}
+              rx={r * 0.14}
+              ry={r * 0.07}
+              fill="#FCA5A5"
+              opacity="0.55"
+            />
+            {/* Crescent night shadow */}
+            <circle cx={r * 0.45} cy={r * 0.2} r={r * 1.06} fill="#0F172A" opacity="0.24" />
+          </g>
+          {/* Orbiting moonlet */}
+          <circle
+            cx={(r * 1.38).toFixed(1)}
+            cy={(-r * 0.52).toFixed(1)}
+            r={Math.max(1.5, 2.2 * scale)}
+            fill="#FEF3C7"
+            opacity="0.9"
+          />
+        </g>
+      );
+    }
+
+    case 'nebula': {
+      const r = 19 * scale;
+      return (
+        <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
+          <ellipse
+            rx={r * 1.55}
+            ry={r * 0.92}
+            fill={`url(#${uid}-glow-nebula)`}
+            transform="rotate(-24)"
+          />
+          <ellipse
+            cx={(-r * 0.28).toFixed(1)}
+            cy={(r * 0.12).toFixed(1)}
+            rx={r * 0.95}
+            ry={r * 0.56}
+            fill="#2DD4BF"
+            opacity="0.28"
+            transform="rotate(22)"
+          />
+          <ellipse
+            cx={(r * 0.24).toFixed(1)}
+            cy={(-r * 0.14).toFixed(1)}
+            rx={r * 0.88}
+            ry={r * 0.5}
+            fill="#C084FC"
+            opacity="0.32"
+            transform="rotate(-32)"
+          />
+          {/* Swirling stardust ribbon */}
+          <path
+            d={`M ${(-r * 1.05).toFixed(1)} ${(r * 0.35).toFixed(1)} C ${(-r * 0.35).toFixed(1)} ${(-r * 0.65).toFixed(1)}, ${(r * 0.35).toFixed(1)} ${(r * 0.65).toFixed(1)}, ${(r * 1.05).toFixed(1)} ${(-r * 0.35).toFixed(1)}`}
+            fill="none"
+            stroke="#A5F3FC"
+            strokeWidth={Math.max(1, 1.4 * scale)}
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+          {/* Twin radiant stars inside nebula */}
+          <circle cx={(-r * 0.16).toFixed(1)} cy={(-r * 0.06).toFixed(1)} r={3.2 * scale} fill="#FFFFFF" />
+          <circle cx={(r * 0.28).toFixed(1)} cy={(r * 0.16).toFixed(1)} r={2.1 * scale} fill="#E0E7FF" />
+          <circle cx={(-r * 0.58).toFixed(1)} cy={(r * 0.24).toFixed(1)} r={1.3 * scale} fill="#99F6E4" />
+        </g>
+      );
+    }
+
+    case 'wormhole': {
+      const r = 20 * scale;
+      return (
+        <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
+          {/* Outer lensing halo */}
+          <circle r={r * 1.65} fill={`url(#${uid}-glow-wormhole)`} />
+          {/* Tilted accretion vortex rings */}
+          <ellipse
+            rx={r * 1.38}
+            ry={r * 0.52}
+            fill="none"
+            stroke="#38BDF8"
+            strokeWidth={Math.max(1, 1.6 * scale)}
+            opacity="0.78"
+            transform="rotate(-22)"
+          />
+          <ellipse
+            rx={r * 1.12}
+            ry={r * 0.42}
+            fill="none"
+            stroke="#C084FC"
+            strokeWidth={Math.max(0.9, 1.3 * scale)}
+            opacity="0.72"
+            transform="rotate(24)"
+          />
+          {/* Spiral gravitational arms */}
+          <path
+            d={`M ${(-r * 1.15).toFixed(1)} ${(r * 0.18).toFixed(1)} A ${(r * 1.15).toFixed(1)} ${(r * 0.65).toFixed(1)} -20 0 1 ${(r * 0.95).toFixed(1)} ${(-r * 0.38).toFixed(1)}`}
+            fill="none"
+            stroke="#FDE68A"
+            strokeWidth={Math.max(0.9, 1.3 * scale)}
+            strokeLinecap="round"
+            opacity="0.88"
+          />
+          <path
+            d={`M ${(r * 1.15).toFixed(1)} ${(-r * 0.14).toFixed(1)} A ${(r * 1.1).toFixed(1)} ${(r * 0.62).toFixed(1)} -20 0 1 ${(-r * 0.92).toFixed(1)} ${(r * 0.4).toFixed(1)}`}
+            fill="none"
+            stroke="#7DD3FC"
+            strokeWidth={Math.max(0.9, 1.3 * scale)}
+            strokeLinecap="round"
+            opacity="0.85"
+          />
+          {/* Bright photon ring + deep singularity core */}
+          <circle
+            r={r * 0.56}
+            fill="#020617"
+            stroke="#E0F2FE"
+            strokeWidth={Math.max(1.2, 1.8 * scale)}
+          />
+          <circle
+            r={r * 0.38}
+            fill="none"
+            stroke="#A855F7"
+            strokeWidth={Math.max(0.7, 1 * scale)}
+            opacity="0.75"
+          />
+          {/* Spiraling starlight motes */}
+          <circle cx={(-r * 1.15).toFixed(1)} cy={(-r * 0.42).toFixed(1)} r={1.6 * scale} fill="#FEF08A" />
+          <circle cx={(r * 1.12).toFixed(1)} cy={(r * 0.48).toFixed(1)} r={1.5 * scale} fill="#7DD3FC" />
+        </g>
+      );
+    }
+
+    case 'meteor':
+    default: {
+      const len = 18 * scale;
+      return (
+        <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) rotate(-32)`}>
+          <line
+            x1={(-len).toFixed(1)}
+            y1="0"
+            x2="0"
+            y2="0"
+            stroke={`url(#${uid}-fill-meteor)`}
+            strokeWidth={Math.max(1.2, 2 * scale)}
+            strokeLinecap="round"
+          />
+          <circle r={Math.max(1.6, 2.3 * scale)} fill="#E2E8F0" opacity="0.9" />
+        </g>
+      );
+    }
+  }
+};
+
+interface SkyIllustrationProps {
+  sessions: FocusSession[];
+  selectedSessionId?: string | null;
+  onSelectSession?: (session: FocusSession) => void;
+  activePreview?: {
+    celestialType: CelestialType;
+    progress: number; // 0..1
+    isRunning: boolean;
+  } | null;
+  compact?: boolean;
+  className?: string;
+}
+
+export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
+  sessions,
+  selectedSessionId,
+  onSelectSession,
+  activePreview = null,
+  compact = false,
+  className = '',
+}) => {
+  const completed = [...sessions]
+    .filter((s) => s.status === 'completed')
+    .sort((a, b) => a.startedAtMs - b.startedAtMs);
+  const abandoned = sessions.filter((s) => s.status === 'abandoned');
+
+  const viewWidth = compact ? 180 : 380;
+  const viewHeight = compact ? 148 : 290;
+  const uid = React.useId().replace(/:/g, '');
+
+  const positioned = completed.map((session, idx) => {
+    const seed = hashString(session.id);
+    const [baseX, baseY] = SKY_ANCHORS[idx % SKY_ANCHORS.length];
+    const jitterX = (((seed % 11) - 5) / 100) * (compact ? 0.6 : 1.0);
+    const jitterY = ((((seed >> 4) % 11) - 5) / 100) * (compact ? 0.5 : 0.9);
+    const cx = Math.min(0.87, Math.max(0.13, baseX + jitterX)) * viewWidth;
+    const cy = Math.min(0.82, Math.max(0.18, baseY + jitterY)) * viewHeight;
+    const baseScale = compact ? 0.62 : 1.02;
+    const crowdScale = completed.length > 5 ? 0.86 : 1;
+    return {
+      session,
+      cx,
+      cy,
+      scale: baseScale * crowdScale,
+    };
+  });
+
+  // Preview celestial coordinate picks the next unoccupied anchor
+  const previewAnchor = SKY_ANCHORS[completed.length % SKY_ANCHORS.length];
+  const previewCx = previewAnchor[0] * viewWidth;
+  const previewCy = previewAnchor[1] * viewHeight;
+  const previewRadius = compact ? 18 : 30;
+  const previewCirc = 2 * Math.PI * previewRadius;
+  const previewOffset =
+    previewCirc * (1 - Math.min(1, Math.max(0, activePreview?.progress ?? 0)));
+
+  return (
+    <svg
+      viewBox={`0 0 ${viewWidth} ${viewHeight}`}
+      className={`w-full h-full select-none rounded-lg ${className}`}
+      role="img"
+      aria-label={`Night sky with ${completed.length} illuminated celestial ${
+        completed.length === 1 ? 'object' : 'objects'
+      }${abandoned.length > 0 ? ` and ${abandoned.length} fading meteors` : ''}`}
+      data-testid="sky-svg"
+      data-object-count={completed.length}
+    >
+      <defs>
+        <radialGradient id={`${uid}-sky-bg`} cx="50%" cy="32%" r="78%">
+          <stop offset="0%" stopColor="#172546" />
+          <stop offset="58%" stopColor="#0E172E" />
+          <stop offset="100%" stopColor="#080D1B" />
+        </radialGradient>
+
+        <radialGradient id={`${uid}-glow-star`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#FEF08A" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${uid}-fill-star`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FEFCE8" />
+          <stop offset="100%" stopColor="#FBBF24" />
+        </linearGradient>
+
+        <radialGradient id={`${uid}-glow-sun`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FB923C" stopOpacity="0.62" />
+          <stop offset="55%" stopColor="#F59E0B" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${uid}-fill-sun`} cx="35%" cy="35%" r="70%">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="55%" stopColor="#FB923C" />
+          <stop offset="100%" stopColor="#EA580C" />
+        </radialGradient>
+
+        <radialGradient id={`${uid}-glow-jupiter`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.34" />
+          <stop offset="100%" stopColor="#FDE68A" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${uid}-fill-jupiter`} x1="20%" y1="10%" x2="80%" y2="90%">
+          <stop offset="0%" stopColor="#FEF3C7" />
+          <stop offset="50%" stopColor="#E6A96B" />
+          <stop offset="100%" stopColor="#9A3412" />
+        </linearGradient>
+
+        <radialGradient id={`${uid}-glow-nebula`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#818CF8" stopOpacity="0.58" />
+          <stop offset="55%" stopColor="#2DD4BF" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#1E1B4B" stopOpacity="0" />
+        </radialGradient>
+
+        <radialGradient id={`${uid}-glow-wormhole`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#A855F7" stopOpacity="0.68" />
+          <stop offset="48%" stopColor="#38BDF8" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0" />
+        </radialGradient>
+
+        <linearGradient id={`${uid}-fill-meteor`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#94A3B8" stopOpacity="0" />
+          <stop offset="100%" stopColor="#E2E8F0" stopOpacity="0.85" />
+        </linearGradient>
+      </defs>
+
+      {/* Deep observatory night-sky canvas */}
+      <rect x="0" y="0" width={viewWidth} height={viewHeight} rx="8" fill={`url(#${uid}-sky-bg)`} />
+
+      {/* Subtle astronomical meridian & celestial arcs */}
+      {!compact && (
+        <g opacity="0.14" stroke="#94A3B8" fill="none">
+          <circle cx={viewWidth / 2} cy={viewHeight / 2} r={viewHeight * 0.42} strokeDasharray="2 6" />
+          <ellipse cx={viewWidth / 2} cy={viewHeight / 2} rx={viewWidth * 0.38} ry={viewHeight * 0.22} />
+          <line x1="20" y1={viewHeight - 20} x2={viewWidth - 20} y2={viewHeight - 20} opacity="0.6" />
+        </g>
+      )}
+
+      {/* Ambient background starfield */}
+      {BACKGROUND_STARS.map((st, idx) => (
+        <circle
+          key={idx}
+          cx={(st.x * viewWidth).toFixed(1)}
+          cy={(st.y * viewHeight).toFixed(1)}
+          r={compact ? st.r * 0.72 : st.r}
+          fill="#E2E8F0"
+          opacity={st.o}
+        />
+      ))}
+
+      {/* Faint constellation threads connecting completed sessions */}
+      {positioned.length > 1 && (
+        <polyline
+          points={positioned.map((p) => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join(' ')}
+          fill="none"
+          stroke="#94A3B8"
+          strokeWidth={compact ? 0.65 : 0.9}
+          strokeDasharray="3 5"
+          opacity="0.34"
+        />
+      )}
+
+      {/* Empty sky invitation */}
+      {completed.length === 0 && !activePreview && !compact && (
+        <g>
+          <circle
+            cx={viewWidth / 2}
+            cy={viewHeight / 2 - 6}
+            r="26"
+            fill="none"
+            stroke="#475569"
+            strokeWidth="1.2"
+            strokeDasharray="4 4"
+          />
+          <text
+            x={viewWidth / 2}
+            y={viewHeight / 2 + 44}
+            textAnchor="middle"
+            fill="#94A3B8"
+            fontSize="12"
+            fontFamily="var(--font-sans)"
+          >
+            Complete a focus block to illuminate your sky
+          </text>
+        </g>
+      )}
+
+      {/* Fading meteors for unfinished sessions */}
+      {abandoned.slice(0, 3).map((meteor, idx) => {
+        const mx = (0.18 + idx * 0.28) * viewWidth;
+        const my = (0.16 + (idx % 2) * 0.08) * viewHeight;
+        const isSelected = selectedSessionId === meteor.id;
+        return (
+          <g
+            key={meteor.id}
+            role={onSelectSession ? 'button' : undefined}
+            tabIndex={onSelectSession ? 0 : undefined}
+            aria-label={
+              onSelectSession
+                ? `Inspect Fading Meteor: ${meteor.taskTitle} (${meteor.durationMinutes}m)`
+                : undefined
+            }
+            onClick={onSelectSession ? () => onSelectSession(meteor) : undefined}
+            onKeyDown={
+              onSelectSession
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectSession(meteor);
+                    }
+                  }
+                : undefined
+            }
+            className={onSelectSession ? 'cursor-pointer focus:outline-none' : ''}
+          >
+            {isSelected && (
+              <circle
+                cx={mx}
+                cy={my}
+                r={compact ? 9 : 14}
+                fill="none"
+                stroke="#38BDF8"
+                strokeWidth="1.2"
+                strokeDasharray="2 3"
+              />
+            )}
+            <CelestialBodyGlyph
+              type="meteor"
+              cx={mx}
+              cy={my}
+              scale={compact ? 0.6 : 0.9}
+              uid={uid}
+            />
+          </g>
+        );
+      })}
+
+      {/* Illuminated Celestial Bodies */}
+      {positioned.map((item) => {
+        const meta = CELESTIAL_CATALOG[item.session.celestialType];
+        const isSelected = selectedSessionId === item.session.id;
+        return (
+          <g
+            key={item.session.id}
+            role={onSelectSession ? 'button' : undefined}
+            tabIndex={onSelectSession ? 0 : undefined}
+            aria-label={
+              onSelectSession
+                ? `Inspect ${meta.name}: ${item.session.taskTitle} (${item.session.durationMinutes}m)`
+                : undefined
+            }
+            onClick={onSelectSession ? () => onSelectSession(item.session) : undefined}
+            onKeyDown={
+              onSelectSession
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectSession(item.session);
+                    }
+                  }
+                : undefined
+            }
+            className={
+              onSelectSession
+                ? 'cursor-pointer transition-opacity hover:opacity-95 focus:outline-none'
+                : ''
+            }
+          >
+            {isSelected && !compact && (
+              <circle
+                cx={item.cx}
+                cy={item.cy}
+                r={27 * item.scale}
+                fill="none"
+                stroke="#5EEAD4"
+                strokeWidth="1.2"
+                strokeDasharray="3 3"
+                opacity="0.85"
+              />
+            )}
+            <CelestialBodyGlyph
+              type={item.session.celestialType}
+              cx={item.cx}
+              cy={item.cy}
+              scale={item.scale}
+              uid={uid}
+            />
+          </g>
+        );
+      })}
+
+      {/* Coalescing celestial preview during an active timer */}
+      {activePreview && (
+        <g>
+          <circle
+            cx={previewCx}
+            cy={previewCy}
+            r={previewRadius}
+            fill="none"
+            stroke="#334155"
+            strokeWidth="1.4"
+            strokeDasharray="3 4"
+          />
+          <circle
+            cx={previewCx}
+            cy={previewCy}
+            r={previewRadius}
+            fill="none"
+            stroke="#5EEAD4"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeDasharray={previewCirc}
+            strokeDashoffset={previewOffset}
+            transform={`rotate(-90 ${previewCx.toFixed(1)} ${previewCy.toFixed(1)})`}
+          />
+          <g opacity={0.38 + Math.min(0.62, activePreview.progress * 0.62)}>
+            <CelestialBodyGlyph
+              type={activePreview.celestialType}
+              cx={previewCx}
+              cy={previewCy}
+              scale={(compact ? 0.55 : 0.86) * (0.72 + activePreview.progress * 0.28)}
+              uid={uid}
+            />
+          </g>
+        </g>
+      )}
+    </svg>
+  );
+};
+
+export const CelestialSwatch: React.FC<{ type: CelestialType; size?: number }> = ({
+  type,
+  size = 24,
+}) => {
+  const uid = React.useId().replace(/:/g, '');
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 44 44"
+      aria-hidden="true"
+      className="shrink-0 rounded-md"
+    >
+      <defs>
+        <radialGradient id={`${uid}-glow-star`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#FEF08A" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${uid}-fill-star`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FEFCE8" />
+          <stop offset="100%" stopColor="#FBBF24" />
+        </linearGradient>
+        <radialGradient id={`${uid}-glow-sun`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FB923C" stopOpacity="0.6" />
+          <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${uid}-fill-sun`} cx="35%" cy="35%" r="70%">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="55%" stopColor="#FB923C" />
+          <stop offset="100%" stopColor="#EA580C" />
+        </radialGradient>
+        <radialGradient id={`${uid}-glow-jupiter`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#FDE68A" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${uid}-fill-jupiter`} x1="20%" y1="10%" x2="80%" y2="90%">
+          <stop offset="0%" stopColor="#FEF3C7" />
+          <stop offset="50%" stopColor="#E6A96B" />
+          <stop offset="100%" stopColor="#9A3412" />
+        </linearGradient>
+        <radialGradient id={`${uid}-glow-nebula`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#818CF8" stopOpacity="0.6" />
+          <stop offset="100%" stopColor="#1E1B4B" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${uid}-glow-wormhole`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#A855F7" stopOpacity="0.68" />
+          <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${uid}-fill-meteor`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#94A3B8" stopOpacity="0" />
+          <stop offset="100%" stopColor="#E2E8F0" stopOpacity="0.9" />
+        </linearGradient>
+      </defs>
+      <rect width="44" height="44" rx="8" fill="#0F172A" />
+      <CelestialBodyGlyph type={type} cx={22} cy={22} scale={0.76} uid={uid} />
+    </svg>
+  );
+};
