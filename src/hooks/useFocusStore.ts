@@ -303,7 +303,11 @@ export function useFocusStore(): FocusStore {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unable to sign in right now.';
-      if (!msg.includes('popup-closed-by-user')) {
+      if (msg.includes('unauthorized-domain')) {
+        setAuthError(
+          `Add "${window.location.hostname}" to Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In on this host.`
+        );
+      } else if (!msg.includes('popup-closed-by-user')) {
         setAuthError('Sign in could not be completed. Please allow popups and try again.');
       }
     }
