@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Pause, Play, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Pause, PictureInPicture2, Play, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import type { FocusTimerController } from '../hooks/useFocusTimer';
 import type { FocusSession, FocusTag, SessionDraftInput } from '../types/focus';
 import {
   CELESTIAL_CATALOG,
@@ -21,6 +22,7 @@ interface FocusViewProps {
   tags: FocusTag[];
   dailyGoalMinutes: number;
   currentStreak: number;
+  timer: FocusTimerController;
   onLogSession: (
     draft: SessionDraftInput
   ) => Promise<{ ok: true; session: FocusSession } | { ok: false; error: string }>;
@@ -37,6 +39,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
   tags,
   dailyGoalMinutes,
   currentStreak,
+  timer,
   onLogSession,
   onAddTag,
   onDeleteSession,
@@ -46,18 +49,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
   const todayKey = formatDateKey(new Date());
 
   const [mode, setMode] = useState<'timer' | 'quicklog'>('timer');
-  const [targetMinutes, setTargetMinutes] = useState<number>(25);
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(25 * 60);
-  const [timerState, setTimerState] = useState<'idle' | 'running' | 'paused'>('idle');
-  const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null);
-
-  // Task & tag form state
-  const [taskTitle, setTaskTitle] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>(() =>
-    tags.length > 0 ? [tags[0].name] : ['Deep Work']
-  );
   const [newTagInput, setNewTagInput] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
 
   // Quick log fields
   const [quickMinutes, setQuickMinutes] = useState<number>(30);
@@ -102,123 +94,36 @@ export const FocusView: React.FC<FocusViewProps> = ({
     return map;
   }, [tags]);
 
-  // Ref for completion handler so interval never stales
-  const completeRef = useRef<() => Promise<void>>(async () => {});
-
-  const handleToggleTag = (tagName: string) => {
-    setFormError(null);
-    setSelectedTags((prev) => {
-      const exists = prev.some((t) => t.toLowerCase() === tagName.toLowerCase());
-      if (exists) {
-        return prev.filter((t) => t.toLowerCase() !== tagName.toLowerCase());
-      }
-      if (prev.length >= MAX_TAGS_PER_SESSION) {
-        setFormError(`Up to ${MAX_TAGS_PER_SESSION} tags can be attached to a task.`);
-        return prev;
-      }
-      return [...prev, tagName];
-    });
-  };
+  // Sync inspector highlight when a session finishes from either the main view or floating window
+  useEffect(() => {
+    if (timer.lastLoggedSessionId) {
+      setSelectedStoneId(timer.lastLoggedSessionId);
+    }
+  }, [timer.lastLoggedSessionId]);
 
   const handleCreateInlineTag = async () => {
     const clean = sanitizeTagName(newTagInput);
     if (!clean) return;
-    setFormError(null);
+    timer.setFormError(null);
     const result = await onAddTag(clean);
     if (result.ok) {
       setNewTagInput('');
-      setSelectedTags((prev) => {
+      timer.setSelectedTags((prev) => {
         if (prev.some((t) => t.toLowerCase() === result.tag.name.toLowerCase())) return prev;
         if (prev.length >= MAX_TAGS_PER_SESSION) return prev;
         return [...prev, result.tag.name];
       });
     } else {
-      setFormError(result.error);
+      timer.setFormError(result.error);
     }
   };
-
-  const handleSelectPreset = (mins: number) => {
-    if (timerState !== 'idle') return;
-    setTargetMinutes(mins);
-    setRemainingSeconds(mins * 60);
-  };
-
-  const handleStartTimer = () => {
-    setFormError(null);
-    if (!taskTitle.trim()) {
-      setFormError('Enter what you are focusing on before starting the timer.');
-      return;
-    }
-    if (selectedTags.length === 0) {
-      setFormError('Select or add at least one tag for this task.');
-      return;
-    }
-    if (timerState === 'idle') {
-      setSessionStartedAt(Date.now());
-      setRemainingSeconds(targetMinutes * 60);
-    }
-    setTimerState('running');
-  };
-
-  const finishActiveSession = async (status: 'completed' | 'abandoned') => {
-    const elapsedSec = targetMinutes * 60 - remainingSeconds;
-    const elapsedMins =
-      status === 'completed' && remainingSeconds === 0
-        ? targetMinutes
-        : Math.max(1, Math.round(elapsedSec / 60));
-
-    const result = await onLogSession({
-      taskTitle,
-      tags: selectedTags,
-      durationMinutes: elapsedMins,
-      targetMinutes,
-      status,
-      dateKey: formatDateKey(new Date()),
-      startedAtMs: sessionStartedAt || Date.now(),
-    });
-
-    if (result.ok) {
-      setTimerState('idle');
-      setRemainingSeconds(targetMinutes * 60);
-      setSessionStartedAt(null);
-      setTaskTitle('');
-      setSelectedStoneId(result.session.id);
-      const skyName = CELESTIAL_CATALOG[result.session.celestialType].name;
-      onNotify(
-        status === 'completed'
-          ? `Added ${skyName} to your sky (${formatMinutes(result.session.durationMinutes)})`
-          : `Logged unfinished session (${formatMinutes(result.session.durationMinutes)})`
-      );
-    } else {
-      setFormError(result.error);
-    }
-  };
-
-  completeRef.current = async () => {
-    await finishActiveSession('completed');
-  };
-
-  useEffect(() => {
-    if (timerState !== 'running') return;
-    const interval = window.setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(interval);
-          void completeRef.current();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [timerState]);
 
   const handleQuickLogSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError(null);
+    timer.setFormError(null);
     const result = await onLogSession({
-      taskTitle,
-      tags: selectedTags,
+      taskTitle: timer.taskTitle,
+      tags: timer.selectedTags,
       durationMinutes: quickMinutes,
       targetMinutes: quickMinutes,
       status: 'completed',
@@ -226,14 +131,14 @@ export const FocusView: React.FC<FocusViewProps> = ({
       startedAtMs: Date.now(),
     });
     if (result.ok) {
-      setTaskTitle('');
+      timer.setTaskTitle('');
       if (quickDateKey === todayKey) {
         setSelectedStoneId(result.session.id);
       }
       const skyName = CELESTIAL_CATALOG[result.session.celestialType].name;
       onNotify(`Logged ${formatMinutes(result.session.durationMinutes)} · Added ${skyName}`);
     } else {
-      setFormError(result.error);
+      timer.setFormError(result.error);
     }
   };
 
@@ -246,13 +151,13 @@ export const FocusView: React.FC<FocusViewProps> = ({
     setEditingGoal(false);
   };
 
-  const totalSec = targetMinutes * 60;
-  const progressRatio = timerState === 'idle' ? 0 : (totalSec - remainingSeconds) / totalSec;
-  const projectedCelestialType = determineCelestialType(
-    mode === 'timer' ? targetMinutes : quickMinutes,
-    'completed'
-  );
+  const progressRatio = timer.progressRatio;
+  const projectedCelestialType =
+    mode === 'timer'
+      ? timer.projectedCelestialType
+      : determineCelestialType(quickMinutes, 'completed');
   const projectedCelestial = CELESTIAL_CATALOG[projectedCelestialType];
+  const isFloating = timer.floatMode !== 'closed';
 
   // Progress arc geometry
   const ringRadius = 78;
@@ -282,7 +187,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                   aria-selected={mode === 'timer'}
                   onClick={() => {
                     setMode('timer');
-                    setFormError(null);
+                    timer.setFormError(null);
                   }}
                   className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     mode === 'timer'
@@ -297,11 +202,11 @@ export const FocusView: React.FC<FocusViewProps> = ({
                   role="tab"
                   aria-selected={mode === 'quicklog'}
                   onClick={() => {
-                    if (timerState === 'running') return;
+                    if (timer.timerState === 'running') return;
                     setMode('quicklog');
-                    setFormError(null);
+                    timer.setFormError(null);
                   }}
-                  disabled={timerState === 'running'}
+                  disabled={timer.timerState === 'running'}
                   className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
                     mode === 'quicklog'
                       ? 'bg-white text-slate-900 shadow-xs'
@@ -312,9 +217,25 @@ export const FocusView: React.FC<FocusViewProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 text-xs text-slate-600">
-                <CelestialSwatch type={projectedCelestialType} size={22} />
-                <span>Earns {projectedCelestial.name}</span>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 text-xs text-slate-600">
+                  <CelestialSwatch type={projectedCelestialType} size={22} />
+                  <span>Earns {projectedCelestial.name}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void timer.toggleFloatWindow()}
+                  aria-pressed={isFloating}
+                  title="Pop out a floating mini timer window on desktop"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    isFloating
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <PictureInPicture2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{isFloating ? 'Floating' : 'Float window'}</span>
+                </button>
               </div>
             </div>
 
@@ -330,10 +251,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
                 id="focus-task-title"
                 type="text"
                 maxLength={MAX_TASK_TITLE_LENGTH}
-                value={taskTitle}
+                value={timer.taskTitle}
                 onChange={(e) => {
-                  setTaskTitle(e.target.value);
-                  if (formError) setFormError(null);
+                  timer.setTaskTitle(e.target.value);
                 }}
                 placeholder="What are you focusing on?"
                 className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition-colors"
@@ -346,7 +266,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                 <span className="text-sm font-medium text-slate-700">
                   Tags{' '}
                   <span className="text-xs font-normal text-slate-400">
-                    ({selectedTags.length}/{MAX_TAGS_PER_SESSION})
+                    ({timer.selectedTags.length}/{MAX_TAGS_PER_SESSION})
                   </span>
                 </span>
                 <span className="text-xs text-slate-400">Select or add custom tags</span>
@@ -354,14 +274,14 @@ export const FocusView: React.FC<FocusViewProps> = ({
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {tags.map((tag) => {
-                  const active = selectedTags.some(
+                  const active = timer.selectedTags.some(
                     (t) => t.toLowerCase() === tag.name.toLowerCase()
                   );
                   return (
                     <button
                       key={tag.id}
                       type="button"
-                      onClick={() => handleToggleTag(tag.name)}
+                      onClick={() => timer.toggleTag(tag.name)}
                       aria-pressed={active}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                         active
@@ -407,9 +327,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
               </div>
             </div>
 
-            {formError && (
+            {timer.formError && (
               <p role="alert" className="text-xs font-medium text-red-600">
-                {formError}
+                {timer.formError}
               </p>
             )}
           </div>
@@ -434,7 +354,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                       cy="88"
                       r={ringRadius}
                       fill="none"
-                      stroke={timerState === 'running' ? '#0D9488' : '#0F172A'}
+                      stroke={timer.timerState === 'running' ? '#0D9488' : '#0F172A'}
                       strokeWidth="5"
                       strokeLinecap="round"
                       strokeDasharray={ringCircumference}
@@ -447,12 +367,12 @@ export const FocusView: React.FC<FocusViewProps> = ({
                       data-testid="timer-display"
                       className="font-mono tabular-nums text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900"
                     >
-                      {formatClock(remainingSeconds)}
+                      {formatClock(timer.remainingSeconds)}
                     </span>
                     <span className="text-xs text-slate-500 mt-1">
-                      {timerState === 'idle'
-                        ? `${targetMinutes} min block`
-                        : timerState === 'running'
+                      {timer.timerState === 'idle'
+                        ? `${timer.targetMinutes} min block`
+                        : timer.timerState === 'running'
                         ? 'Focusing'
                         : 'Paused'}
                     </span>
@@ -467,10 +387,10 @@ export const FocusView: React.FC<FocusViewProps> = ({
                       <button
                         key={mins}
                         type="button"
-                        disabled={timerState !== 'idle'}
-                        onClick={() => handleSelectPreset(mins)}
+                        disabled={timer.timerState !== 'idle'}
+                        onClick={() => timer.selectPreset(mins)}
                         className={`min-w-[50px] px-3 py-1.5 text-xs font-mono tabular-nums font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                          targetMinutes === mins
+                          timer.targetMinutes === mins
                             ? 'bg-slate-900 text-white border-slate-900'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                         }`}
@@ -484,10 +404,10 @@ export const FocusView: React.FC<FocusViewProps> = ({
 
               {/* Primary Timer Actions */}
               <div className="flex flex-col gap-2.5 w-full sm:w-44 shrink-0">
-                {timerState === 'idle' && (
+                {timer.timerState === 'idle' && (
                   <button
                     type="button"
-                    onClick={handleStartTimer}
+                    onClick={timer.startTimer}
                     className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 transition-colors whitespace-nowrap"
                   >
                     <Play className="w-4 h-4" aria-hidden="true" />
@@ -495,11 +415,11 @@ export const FocusView: React.FC<FocusViewProps> = ({
                   </button>
                 )}
 
-                {timerState === 'running' && (
+                {timer.timerState === 'running' && (
                   <>
                     <button
                       type="button"
-                      onClick={() => setTimerState('paused')}
+                      onClick={timer.pauseTimer}
                       className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
                     >
                       <Pause className="w-4 h-4" aria-hidden="true" />
@@ -507,7 +427,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void finishActiveSession('completed')}
+                      onClick={() => void timer.finishActiveSession('completed')}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg hover:bg-teal-100 transition-colors whitespace-nowrap"
                     >
                       <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -515,7 +435,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void finishActiveSession('abandoned')}
+                      onClick={() => void timer.finishActiveSession('abandoned')}
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-500 hover:text-red-600 transition-colors whitespace-nowrap"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -524,11 +444,11 @@ export const FocusView: React.FC<FocusViewProps> = ({
                   </>
                 )}
 
-                {timerState === 'paused' && (
+                {timer.timerState === 'paused' && (
                   <>
                     <button
                       type="button"
-                      onClick={() => setTimerState('running')}
+                      onClick={timer.resumeTimer}
                       className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
                     >
                       <Play className="w-4 h-4" aria-hidden="true" />
@@ -536,7 +456,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void finishActiveSession('completed')}
+                      onClick={() => void timer.finishActiveSession('completed')}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg hover:bg-teal-100 transition-colors whitespace-nowrap"
                     >
                       <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -544,11 +464,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setTimerState('idle');
-                        setRemainingSeconds(targetMinutes * 60);
-                        setSessionStartedAt(null);
-                      }}
+                      onClick={timer.resetTimer}
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -697,11 +613,11 @@ export const FocusView: React.FC<FocusViewProps> = ({
               selectedSessionId={selectedStone?.id || null}
               onSelectSession={(s) => setSelectedStoneId(s.id)}
               activePreview={
-                timerState !== 'idle'
+                timer.timerState !== 'idle'
                   ? {
                       celestialType: projectedCelestialType,
                       progress: progressRatio,
-                      isRunning: timerState === 'running',
+                      isRunning: timer.timerState === 'running',
                     }
                   : null
               }
@@ -734,7 +650,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
       </div>
 
       {/* Bottom Section: Today's Logged Tasks Table */}
-      <section aria-label="Today's sessions" className="bg-white border border-slate-200 rounded-xl">
+      <section aria-label="Today's sessions" className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <h2 className="text-base font-semibold text-slate-900">Today&apos;s Log</h2>
           <span className="text-xs font-mono tabular-nums text-slate-500">

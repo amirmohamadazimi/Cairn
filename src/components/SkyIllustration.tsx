@@ -11,10 +11,6 @@ function hashString(input: string): number {
   return Math.abs(h);
 }
 
-/**
- * Curated celestial anchor coordinates (normalized 0..1 within the sky viewport)
- * designed so 1 to 8 objects sit harmoniously like an astronomical chart without overlap.
- */
 const SKY_ANCHORS: readonly [number, number][] = [
   [0.5, 0.48],
   [0.26, 0.34],
@@ -27,25 +23,25 @@ const SKY_ANCHORS: readonly [number, number][] = [
   [0.5, 0.78],
 ];
 
-const BACKGROUND_STARS: readonly { x: number; y: number; r: number; o: number }[] = [
-  { x: 0.08, y: 0.14, r: 0.9, o: 0.45 },
-  { x: 0.16, y: 0.22, r: 1.2, o: 0.6 },
-  { x: 0.24, y: 0.11, r: 0.8, o: 0.35 },
-  { x: 0.37, y: 0.16, r: 1.1, o: 0.5 },
-  { x: 0.46, y: 0.09, r: 0.9, o: 0.4 },
-  { x: 0.62, y: 0.13, r: 1.3, o: 0.65 },
-  { x: 0.74, y: 0.18, r: 0.9, o: 0.4 },
-  { x: 0.88, y: 0.12, r: 1.1, o: 0.55 },
-  { x: 0.92, y: 0.28, r: 0.8, o: 0.35 },
-  { x: 0.11, y: 0.44, r: 1.0, o: 0.45 },
-  { x: 0.14, y: 0.78, r: 1.2, o: 0.5 },
-  { x: 0.27, y: 0.85, r: 0.8, o: 0.35 },
-  { x: 0.43, y: 0.86, r: 1.0, o: 0.4 },
-  { x: 0.64, y: 0.84, r: 1.1, o: 0.5 },
-  { x: 0.85, y: 0.79, r: 0.9, o: 0.45 },
-  { x: 0.91, y: 0.62, r: 1.1, o: 0.55 },
-  { x: 0.57, y: 0.38, r: 0.8, o: 0.35 },
-  { x: 0.39, y: 0.49, r: 0.9, o: 0.4 },
+const BACKGROUND_STARS: readonly { x: number; y: number; r: number; o: number; delay: number; dur: number }[] = [
+  { x: 0.08, y: 0.14, r: 0.9, o: 0.45, delay: 0.2, dur: 3.6 },
+  { x: 0.16, y: 0.22, r: 1.2, o: 0.6, delay: 1.1, dur: 4.4 },
+  { x: 0.24, y: 0.11, r: 0.8, o: 0.35, delay: 2.0, dur: 3.2 },
+  { x: 0.37, y: 0.16, r: 1.1, o: 0.5, delay: 0.6, dur: 5.1 },
+  { x: 0.46, y: 0.09, r: 0.9, o: 0.4, delay: 2.8, dur: 4.0 },
+  { x: 0.62, y: 0.13, r: 1.3, o: 0.65, delay: 1.4, dur: 4.8 },
+  { x: 0.74, y: 0.18, r: 0.9, o: 0.4, delay: 3.1, dur: 3.8 },
+  { x: 0.88, y: 0.12, r: 1.1, o: 0.55, delay: 0.4, dur: 4.2 },
+  { x: 0.92, y: 0.28, r: 0.8, o: 0.35, delay: 2.3, dur: 3.5 },
+  { x: 0.11, y: 0.44, r: 1.0, o: 0.45, delay: 1.7, dur: 4.7 },
+  { x: 0.14, y: 0.78, r: 1.2, o: 0.5, delay: 0.9, dur: 3.9 },
+  { x: 0.27, y: 0.85, r: 0.8, o: 0.35, delay: 2.6, dur: 4.5 },
+  { x: 0.43, y: 0.86, r: 1.0, o: 0.4, delay: 1.2, dur: 3.4 },
+  { x: 0.64, y: 0.84, r: 1.1, o: 0.5, delay: 3.4, dur: 4.9 },
+  { x: 0.85, y: 0.79, r: 0.9, o: 0.45, delay: 0.7, dur: 3.7 },
+  { x: 0.91, y: 0.62, r: 1.1, o: 0.55, delay: 2.1, dur: 4.3 },
+  { x: 0.57, y: 0.38, r: 0.8, o: 0.35, delay: 1.5, dur: 5.0 },
+  { x: 0.39, y: 0.49, r: 0.9, o: 0.4, delay: 2.9, dur: 3.6 },
 ];
 
 interface RenderBodyProps {
@@ -54,9 +50,23 @@ interface RenderBodyProps {
   cy: number;
   scale: number;
   uid: string;
+  animate?: boolean;
+  floatDelay?: number;
 }
 
-const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, uid }) => {
+const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({
+  type,
+  cx,
+  cy,
+  scale,
+  uid,
+  animate = true,
+  floatDelay = 0,
+}) => {
+  const floatStyle = animate
+    ? { animationDelay: `${floatDelay.toFixed(2)}s` }
+    : undefined;
+
   switch (type) {
     case 'star': {
       const r = 13 * scale;
@@ -64,20 +74,28 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, ui
       const diag = 6.2 * scale;
       return (
         <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
-          <circle r={r * 1.45} fill={`url(#${uid}-glow-star)`} />
-          {/* Diagonal secondary rays */}
-          <path
-            d={`M 0 ${(-diag).toFixed(1)} L ${(inner * 0.65).toFixed(1)} ${(-inner * 0.65).toFixed(1)} L ${diag.toFixed(1)} 0 L ${(inner * 0.65).toFixed(1)} ${(inner * 0.65).toFixed(1)} L 0 ${diag.toFixed(1)} L ${(-inner * 0.65).toFixed(1)} ${(inner * 0.65).toFixed(1)} L ${(-diag).toFixed(1)} 0 L ${(-inner * 0.65).toFixed(1)} ${(-inner * 0.65).toFixed(1)} Z`}
-            fill="#FDE047"
-            opacity="0.55"
-            transform="rotate(45)"
-          />
-          {/* Primary 4-point diamond star */}
-          <path
-            d={`M 0 ${(-r).toFixed(1)} Q ${inner.toFixed(1)} ${(-inner).toFixed(1)} ${r.toFixed(1)} 0 Q ${inner.toFixed(1)} ${inner.toFixed(1)} 0 ${r.toFixed(1)} Q ${(-inner).toFixed(1)} ${inner.toFixed(1)} ${(-r).toFixed(1)} 0 Q ${(-inner).toFixed(1)} ${(-inner).toFixed(1)} 0 ${(-r).toFixed(1)} Z`}
-            fill={`url(#${uid}-fill-star)`}
-          />
-          <circle r={2.2 * scale} fill="#FFFFFF" />
+          <g className={animate ? 'cosmos-float' : ''} style={floatStyle}>
+            <circle
+              r={r * 1.55}
+              fill={`url(#${uid}-glow-star)`}
+              className={animate ? 'cosmos-breathe' : ''}
+            />
+            <g className={animate ? 'cosmos-spin-slow' : ''}>
+              <path
+                d={`M 0 ${(-diag).toFixed(1)} L ${(inner * 0.65).toFixed(1)} ${(-inner * 0.65).toFixed(1)} L ${diag.toFixed(1)} 0 L ${(inner * 0.65).toFixed(1)} ${(inner * 0.65).toFixed(1)} L 0 ${diag.toFixed(1)} L ${(-inner * 0.65).toFixed(1)} ${(inner * 0.65).toFixed(1)} L ${(-diag).toFixed(1)} 0 L ${(-inner * 0.65).toFixed(1)} ${(-inner * 0.65).toFixed(1)} Z`}
+                fill="#FDE047"
+                opacity="0.6"
+                transform="rotate(45)"
+              />
+            </g>
+            <path
+              d={`M 0 ${(-r).toFixed(1)} Q ${inner.toFixed(1)} ${(-inner).toFixed(1)} ${r.toFixed(1)} 0 Q ${inner.toFixed(1)} ${inner.toFixed(1)} 0 ${r.toFixed(1)} Q ${(-inner).toFixed(1)} ${inner.toFixed(1)} ${(-r).toFixed(1)} 0 Q ${(-inner).toFixed(1)} ${(-inner).toFixed(1)} 0 ${(-r).toFixed(1)} Z`}
+              fill={`url(#${uid}-fill-star)`}
+              className={animate ? 'cosmos-breathe' : ''}
+              style={animate ? { animationDuration: '3.6s' } : undefined}
+            />
+            <circle r={2.2 * scale} fill="#FFFFFF" />
+          </g>
         </g>
       );
     }
@@ -85,7 +103,7 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, ui
     case 'sun': {
       const r = 13 * scale;
       const rayInner = r + 3 * scale;
-      const rayOuter = r + 8 * scale;
+      const rayOuter = r + 8.5 * scale;
       const rays = Array.from({ length: 8 }, (_, i) => {
         const angle = (i * Math.PI) / 4;
         const len = i % 2 === 0 ? rayOuter : rayOuter - 2.2 * scale;
@@ -98,28 +116,36 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, ui
       });
       return (
         <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
-          <circle r={r * 2.1} fill={`url(#${uid}-glow-sun)`} />
-          {rays.map((ray, i) => (
-            <line
-              key={i}
-              x1={ray.x1.toFixed(1)}
-              y1={ray.y1.toFixed(1)}
-              x2={ray.x2.toFixed(1)}
-              y2={ray.y2.toFixed(1)}
-              stroke="#FDBA74"
-              strokeWidth={Math.max(1, 1.5 * scale)}
-              strokeLinecap="round"
-              opacity={i % 2 === 0 ? 0.9 : 0.55}
+          <g className={animate ? 'cosmos-float' : ''} style={floatStyle}>
+            <circle
+              r={r * 2.2}
+              fill={`url(#${uid}-glow-sun)`}
+              className={animate ? 'cosmos-breathe' : ''}
             />
-          ))}
-          <circle r={r} fill={`url(#${uid}-fill-sun)`} />
-          <circle
-            cx={(-r * 0.25).toFixed(1)}
-            cy={(-r * 0.25).toFixed(1)}
-            r={r * 0.42}
-            fill="#FEF9C3"
-            opacity="0.55"
-          />
+            <g className={animate ? 'cosmos-spin-slow' : ''}>
+              {rays.map((ray, i) => (
+                <line
+                  key={i}
+                  x1={ray.x1.toFixed(1)}
+                  y1={ray.y1.toFixed(1)}
+                  x2={ray.x2.toFixed(1)}
+                  y2={ray.y2.toFixed(1)}
+                  stroke="#FDBA74"
+                  strokeWidth={Math.max(1, 1.5 * scale)}
+                  strokeLinecap="round"
+                  opacity={i % 2 === 0 ? 0.92 : 0.58}
+                />
+              ))}
+            </g>
+            <circle r={r} fill={`url(#${uid}-fill-sun)`} />
+            <circle
+              cx={(-r * 0.25).toFixed(1)}
+              cy={(-r * 0.25).toFixed(1)}
+              r={r * 0.42}
+              fill="#FEF9C3"
+              opacity="0.55"
+            />
+          </g>
         </g>
       );
     }
@@ -129,58 +155,73 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, ui
       const clipId = `${uid}-jup-${Math.round(cx)}-${Math.round(cy)}`;
       return (
         <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
-          <defs>
-            <clipPath id={clipId}>
-              <circle r={r} />
-            </clipPath>
-          </defs>
-          <circle r={r * 1.55} fill={`url(#${uid}-glow-jupiter)`} />
-          {/* Back orbital ring arc */}
-          <ellipse
-            rx={r * 1.62}
-            ry={r * 0.34}
-            fill="none"
-            stroke="#FDE68A"
-            strokeWidth={Math.max(0.8, 1.1 * scale)}
-            opacity="0.38"
-            transform="rotate(-16)"
-          />
-          {/* Gas giant body + curved cloud bands */}
-          <circle r={r} fill={`url(#${uid}-fill-jupiter)`} />
-          <g clipPath={`url(#${clipId})`} transform="rotate(-14)">
-            <rect x={-r * 1.2} y={-r * 0.72} width={r * 2.4} height={r * 0.24} fill="#FEF3C7" opacity="0.6" />
-            <rect x={-r * 1.2} y={-r * 0.34} width={r * 2.4} height={r * 0.26} fill="#C2410C" opacity="0.58" />
-            <rect x={-r * 1.2} y={-r * 0.02} width={r * 2.4} height={r * 0.22} fill="#FDE68A" opacity="0.52" />
-            <rect x={-r * 1.2} y={r * 0.26} width={r * 2.4} height={r * 0.26} fill="#9A3412" opacity="0.52" />
-            <rect x={-r * 1.2} y={r * 0.58} width={r * 2.4} height={r * 0.22} fill="#FDBA74" opacity="0.45" />
-            {/* Great Red Spot */}
-            <ellipse
-              cx={r * 0.26}
-              cy={r * 0.35}
-              rx={r * 0.26}
-              ry={r * 0.14}
-              fill="#DC2626"
-              opacity="0.82"
+          <g className={animate ? 'cosmos-float' : ''} style={floatStyle}>
+            <defs>
+              <clipPath id={clipId}>
+                <circle r={r} />
+              </clipPath>
+            </defs>
+            <circle
+              r={r * 1.58}
+              fill={`url(#${uid}-glow-jupiter)`}
+              className={animate ? 'cosmos-breathe' : ''}
             />
+            {/* Tilted ring plane */}
             <ellipse
-              cx={r * 0.24}
-              cy={r * 0.34}
-              rx={r * 0.14}
-              ry={r * 0.07}
-              fill="#FCA5A5"
-              opacity="0.55"
+              rx={r * 1.65}
+              ry={r * 0.36}
+              fill="none"
+              stroke="#FDE68A"
+              strokeWidth={Math.max(0.8, 1.1 * scale)}
+              opacity="0.42"
+              transform="rotate(-16)"
             />
-            {/* Crescent night shadow */}
-            <circle cx={r * 0.45} cy={r * 0.2} r={r * 1.06} fill="#0F172A" opacity="0.24" />
+            {/* Gas giant sphere with curved atmospheric bands */}
+            <circle r={r} fill={`url(#${uid}-fill-jupiter)`} />
+            <g clipPath={`url(#${clipId})`} transform="rotate(-14)">
+              <rect x={-r * 1.2} y={-r * 0.72} width={r * 2.4} height={r * 0.24} fill="#FEF3C7" opacity="0.6" />
+              <rect x={-r * 1.2} y={-r * 0.34} width={r * 2.4} height={r * 0.26} fill="#C2410C" opacity="0.58" />
+              <rect x={-r * 1.2} y={-r * 0.02} width={r * 2.4} height={r * 0.22} fill="#FDE68A" opacity="0.52" />
+              <rect x={-r * 1.2} y={r * 0.26} width={r * 2.4} height={r * 0.26} fill="#9A3412" opacity="0.52" />
+              <rect x={-r * 1.2} y={r * 0.58} width={r * 2.4} height={r * 0.22} fill="#FDBA74" opacity="0.45" />
+              <ellipse
+                cx={r * 0.26}
+                cy={r * 0.35}
+                rx={r * 0.26}
+                ry={r * 0.14}
+                fill="#DC2626"
+                opacity="0.82"
+              />
+              <ellipse
+                cx={r * 0.24}
+                cy={r * 0.34}
+                rx={r * 0.14}
+                ry={r * 0.07}
+                fill="#FCA5A5"
+                opacity="0.55"
+              />
+              <circle cx={r * 0.45} cy={r * 0.2} r={r * 1.06} fill="#0F172A" opacity="0.24" />
+            </g>
+            {/* Orbiting Galilean moonlet */}
+            <g transform="rotate(-16)">
+              <g className={animate ? 'cosmos-spin-medium' : ''}>
+                <circle
+                  cx={(r * 1.56).toFixed(1)}
+                  cy="0"
+                  r={Math.max(1.6, 2.3 * scale)}
+                  fill="#FEF3C7"
+                  opacity="0.95"
+                />
+                <circle
+                  cx={(-r * 1.32).toFixed(1)}
+                  cy={(r * 0.18).toFixed(1)}
+                  r={Math.max(1.1, 1.5 * scale)}
+                  fill="#93C5FD"
+                  opacity="0.75"
+                />
+              </g>
+            </g>
           </g>
-          {/* Orbiting moonlet */}
-          <circle
-            cx={(r * 1.38).toFixed(1)}
-            cy={(-r * 0.52).toFixed(1)}
-            r={Math.max(1.5, 2.2 * scale)}
-            fill="#FEF3C7"
-            opacity="0.9"
-          />
         </g>
       );
     }
@@ -189,43 +230,59 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, ui
       const r = 19 * scale;
       return (
         <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
-          <ellipse
-            rx={r * 1.55}
-            ry={r * 0.92}
-            fill={`url(#${uid}-glow-nebula)`}
-            transform="rotate(-24)"
-          />
-          <ellipse
-            cx={(-r * 0.28).toFixed(1)}
-            cy={(r * 0.12).toFixed(1)}
-            rx={r * 0.95}
-            ry={r * 0.56}
-            fill="#2DD4BF"
-            opacity="0.28"
-            transform="rotate(22)"
-          />
-          <ellipse
-            cx={(r * 0.24).toFixed(1)}
-            cy={(-r * 0.14).toFixed(1)}
-            rx={r * 0.88}
-            ry={r * 0.5}
-            fill="#C084FC"
-            opacity="0.32"
-            transform="rotate(-32)"
-          />
-          {/* Swirling stardust ribbon */}
-          <path
-            d={`M ${(-r * 1.05).toFixed(1)} ${(r * 0.35).toFixed(1)} C ${(-r * 0.35).toFixed(1)} ${(-r * 0.65).toFixed(1)}, ${(r * 0.35).toFixed(1)} ${(r * 0.65).toFixed(1)}, ${(r * 1.05).toFixed(1)} ${(-r * 0.35).toFixed(1)}`}
-            fill="none"
-            stroke="#A5F3FC"
-            strokeWidth={Math.max(1, 1.4 * scale)}
-            strokeLinecap="round"
-            opacity="0.7"
-          />
-          {/* Twin radiant stars inside nebula */}
-          <circle cx={(-r * 0.16).toFixed(1)} cy={(-r * 0.06).toFixed(1)} r={3.2 * scale} fill="#FFFFFF" />
-          <circle cx={(r * 0.28).toFixed(1)} cy={(r * 0.16).toFixed(1)} r={2.1 * scale} fill="#E0E7FF" />
-          <circle cx={(-r * 0.58).toFixed(1)} cy={(r * 0.24).toFixed(1)} r={1.3 * scale} fill="#99F6E4" />
+          <g className={animate ? 'cosmos-float' : ''} style={floatStyle}>
+            <ellipse
+              rx={r * 1.6}
+              ry={r * 0.96}
+              fill={`url(#${uid}-glow-nebula)`}
+              transform="rotate(-24)"
+              className={animate ? 'cosmos-breathe' : ''}
+            />
+            <g className={animate ? 'cosmos-spin-slow' : ''}>
+              <ellipse
+                cx={(-r * 0.28).toFixed(1)}
+                cy={(r * 0.12).toFixed(1)}
+                rx={r * 0.96}
+                ry={r * 0.56}
+                fill="#2DD4BF"
+                opacity="0.3"
+                transform="rotate(22)"
+              />
+              <ellipse
+                cx={(r * 0.24).toFixed(1)}
+                cy={(-r * 0.14).toFixed(1)}
+                rx={r * 0.9}
+                ry={r * 0.5}
+                fill="#C084FC"
+                opacity="0.34"
+                transform="rotate(-32)"
+              />
+              <path
+                d={`M ${(-r * 1.05).toFixed(1)} ${(r * 0.35).toFixed(1)} C ${(-r * 0.35).toFixed(1)} ${(-r * 0.65).toFixed(1)}, ${(r * 0.35).toFixed(1)} ${(r * 0.65).toFixed(1)}, ${(r * 1.05).toFixed(1)} ${(-r * 0.35).toFixed(1)}`}
+                fill="none"
+                stroke="#A5F3FC"
+                strokeWidth={Math.max(1, 1.4 * scale)}
+                strokeLinecap="round"
+                opacity="0.72"
+              />
+            </g>
+            <circle
+              cx={(-r * 0.16).toFixed(1)}
+              cy={(-r * 0.06).toFixed(1)}
+              r={3.2 * scale}
+              fill="#FFFFFF"
+              className={animate ? 'cosmos-twinkle' : ''}
+            />
+            <circle
+              cx={(r * 0.28).toFixed(1)}
+              cy={(r * 0.16).toFixed(1)}
+              r={2.1 * scale}
+              fill="#E0E7FF"
+              className={animate ? 'cosmos-twinkle' : ''}
+              style={animate ? { animationDelay: '1.2s' } : undefined}
+            />
+            <circle cx={(-r * 0.58).toFixed(1)} cy={(r * 0.24).toFixed(1)} r={1.3 * scale} fill="#99F6E4" />
+          </g>
         </g>
       );
     }
@@ -234,61 +291,69 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, ui
       const r = 20 * scale;
       return (
         <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
-          {/* Outer lensing halo */}
-          <circle r={r * 1.65} fill={`url(#${uid}-glow-wormhole)`} />
-          {/* Tilted accretion vortex rings */}
-          <ellipse
-            rx={r * 1.38}
-            ry={r * 0.52}
-            fill="none"
-            stroke="#38BDF8"
-            strokeWidth={Math.max(1, 1.6 * scale)}
-            opacity="0.78"
-            transform="rotate(-22)"
-          />
-          <ellipse
-            rx={r * 1.12}
-            ry={r * 0.42}
-            fill="none"
-            stroke="#C084FC"
-            strokeWidth={Math.max(0.9, 1.3 * scale)}
-            opacity="0.72"
-            transform="rotate(24)"
-          />
-          {/* Spiral gravitational arms */}
-          <path
-            d={`M ${(-r * 1.15).toFixed(1)} ${(r * 0.18).toFixed(1)} A ${(r * 1.15).toFixed(1)} ${(r * 0.65).toFixed(1)} -20 0 1 ${(r * 0.95).toFixed(1)} ${(-r * 0.38).toFixed(1)}`}
-            fill="none"
-            stroke="#FDE68A"
-            strokeWidth={Math.max(0.9, 1.3 * scale)}
-            strokeLinecap="round"
-            opacity="0.88"
-          />
-          <path
-            d={`M ${(r * 1.15).toFixed(1)} ${(-r * 0.14).toFixed(1)} A ${(r * 1.1).toFixed(1)} ${(r * 0.62).toFixed(1)} -20 0 1 ${(-r * 0.92).toFixed(1)} ${(r * 0.4).toFixed(1)}`}
-            fill="none"
-            stroke="#7DD3FC"
-            strokeWidth={Math.max(0.9, 1.3 * scale)}
-            strokeLinecap="round"
-            opacity="0.85"
-          />
-          {/* Bright photon ring + deep singularity core */}
-          <circle
-            r={r * 0.56}
-            fill="#020617"
-            stroke="#E0F2FE"
-            strokeWidth={Math.max(1.2, 1.8 * scale)}
-          />
-          <circle
-            r={r * 0.38}
-            fill="none"
-            stroke="#A855F7"
-            strokeWidth={Math.max(0.7, 1 * scale)}
-            opacity="0.75"
-          />
-          {/* Spiraling starlight motes */}
-          <circle cx={(-r * 1.15).toFixed(1)} cy={(-r * 0.42).toFixed(1)} r={1.6 * scale} fill="#FEF08A" />
-          <circle cx={(r * 1.12).toFixed(1)} cy={(r * 0.48).toFixed(1)} r={1.5 * scale} fill="#7DD3FC" />
+          <g className={animate ? 'cosmos-float' : ''} style={floatStyle}>
+            {/* Breathing gravitational lensing aura */}
+            <circle
+              r={r * 1.7}
+              fill={`url(#${uid}-glow-wormhole)`}
+              className={animate ? 'cosmos-breathe' : ''}
+            />
+            {/* Counter-rotating accretion rings & spiral arms */}
+            <g className={animate ? 'cosmos-spin-medium' : ''}>
+              <ellipse
+                rx={r * 1.38}
+                ry={r * 0.54}
+                fill="none"
+                stroke="#38BDF8"
+                strokeWidth={Math.max(1, 1.6 * scale)}
+                opacity="0.82"
+                transform="rotate(-22)"
+              />
+              <path
+                d={`M ${(-r * 1.15).toFixed(1)} ${(r * 0.18).toFixed(1)} A ${(r * 1.15).toFixed(1)} ${(r * 0.65).toFixed(1)} -20 0 1 ${(r * 0.95).toFixed(1)} ${(-r * 0.38).toFixed(1)}`}
+                fill="none"
+                stroke="#FDE68A"
+                strokeWidth={Math.max(0.9, 1.3 * scale)}
+                strokeLinecap="round"
+                opacity="0.9"
+              />
+              <circle cx={(-r * 1.18).toFixed(1)} cy={(-r * 0.36).toFixed(1)} r={1.7 * scale} fill="#FEF08A" />
+            </g>
+            <g className={animate ? 'cosmos-spin-reverse' : ''}>
+              <ellipse
+                rx={r * 1.14}
+                ry={r * 0.44}
+                fill="none"
+                stroke="#C084FC"
+                strokeWidth={Math.max(0.9, 1.35 * scale)}
+                opacity="0.76"
+                transform="rotate(24)"
+              />
+              <path
+                d={`M ${(r * 1.15).toFixed(1)} ${(-r * 0.14).toFixed(1)} A ${(r * 1.1).toFixed(1)} ${(r * 0.62).toFixed(1)} -20 0 1 ${(-r * 0.92).toFixed(1)} ${(r * 0.4).toFixed(1)}`}
+                fill="none"
+                stroke="#7DD3FC"
+                strokeWidth={Math.max(0.9, 1.3 * scale)}
+                strokeLinecap="round"
+                opacity="0.86"
+              />
+              <circle cx={(r * 1.12).toFixed(1)} cy={(r * 0.44).toFixed(1)} r={1.5 * scale} fill="#7DD3FC" />
+            </g>
+            {/* Photon ring & dark singularity */}
+            <circle
+              r={r * 0.55}
+              fill="#020617"
+              stroke="#E0F2FE"
+              strokeWidth={Math.max(1.2, 1.8 * scale)}
+            />
+            <circle
+              r={r * 0.37}
+              fill="none"
+              stroke="#A855F7"
+              strokeWidth={Math.max(0.7, 1 * scale)}
+              opacity="0.8"
+            />
+          </g>
         </g>
       );
     }
@@ -298,16 +363,18 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({ type, cx, cy, scale, ui
       const len = 18 * scale;
       return (
         <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) rotate(-32)`}>
-          <line
-            x1={(-len).toFixed(1)}
-            y1="0"
-            x2="0"
-            y2="0"
-            stroke={`url(#${uid}-fill-meteor)`}
-            strokeWidth={Math.max(1.2, 2 * scale)}
-            strokeLinecap="round"
-          />
-          <circle r={Math.max(1.6, 2.3 * scale)} fill="#E2E8F0" opacity="0.9" />
+          <g className={animate ? 'cosmos-breathe' : ''}>
+            <line
+              x1={(-len).toFixed(1)}
+              y1="0"
+              x2="0"
+              y2="0"
+              stroke={`url(#${uid}-fill-meteor)`}
+              strokeWidth={Math.max(1.2, 2 * scale)}
+              strokeLinecap="round"
+            />
+            <circle r={Math.max(1.6, 2.3 * scale)} fill="#E2E8F0" opacity="0.9" />
+          </g>
         </g>
       );
     }
@@ -358,10 +425,10 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
       cx,
       cy,
       scale: baseScale * crowdScale,
+      floatDelay: (seed % 50) / 10,
     };
   });
 
-  // Preview celestial coordinate picks the next unoccupied anchor
   const previewAnchor = SKY_ANCHORS[completed.length % SKY_ANCHORS.length];
   const previewCx = previewAnchor[0] * viewWidth;
   const previewCy = previewAnchor[1] * viewHeight;
@@ -442,13 +509,20 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
       {/* Subtle astronomical meridian & celestial arcs */}
       {!compact && (
         <g opacity="0.14" stroke="#94A3B8" fill="none">
-          <circle cx={viewWidth / 2} cy={viewHeight / 2} r={viewHeight * 0.42} strokeDasharray="2 6" />
+          <circle
+            cx={viewWidth / 2}
+            cy={viewHeight / 2}
+            r={viewHeight * 0.42}
+            strokeDasharray="2 6"
+            className="cosmos-spin-slow"
+            style={{ animationDuration: '90s' }}
+          />
           <ellipse cx={viewWidth / 2} cy={viewHeight / 2} rx={viewWidth * 0.38} ry={viewHeight * 0.22} />
           <line x1="20" y1={viewHeight - 20} x2={viewWidth - 20} y2={viewHeight - 20} opacity="0.6" />
         </g>
       )}
 
-      {/* Ambient background starfield */}
+      {/* Ambient twinkling starfield */}
       {BACKGROUND_STARS.map((st, idx) => (
         <circle
           key={idx}
@@ -457,8 +531,29 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
           r={compact ? st.r * 0.72 : st.r}
           fill="#E2E8F0"
           opacity={st.o}
+          className="cosmos-twinkle"
+          style={{
+            animationDelay: `${st.delay}s`,
+            animationDuration: `${st.dur}s`,
+          }}
         />
       ))}
+
+      {/* Occasional serene ambient shooting star (non-compact only) */}
+      {!compact && (
+        <g className="cosmos-shoot" transform="translate(60, 34)">
+          <line
+            x1="-28"
+            y1="-15"
+            x2="0"
+            y2="0"
+            stroke={`url(#${uid}-fill-meteor)`}
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+          <circle cx="0" cy="0" r="1.5" fill="#FFFFFF" />
+        </g>
+      )}
 
       {/* Faint constellation threads connecting completed sessions */}
       {positioned.length > 1 && (
@@ -483,6 +578,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
             stroke="#475569"
             strokeWidth="1.2"
             strokeDasharray="4 4"
+            className="cosmos-spin-slow"
           />
           <text
             x={viewWidth / 2}
@@ -542,6 +638,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
               cy={my}
               scale={compact ? 0.6 : 0.9}
               uid={uid}
+              animate={!compact}
             />
           </g>
         );
@@ -588,6 +685,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
                 strokeWidth="1.2"
                 strokeDasharray="3 3"
                 opacity="0.85"
+                className="cosmos-spin-slow"
               />
             )}
             <CelestialBodyGlyph
@@ -596,6 +694,8 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
               cy={item.cy}
               scale={item.scale}
               uid={uid}
+              animate
+              floatDelay={item.floatDelay}
             />
           </g>
         );
@@ -612,6 +712,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
             stroke="#334155"
             strokeWidth="1.4"
             strokeDasharray="3 4"
+            className={activePreview.isRunning ? 'cosmos-spin-slow' : ''}
           />
           <circle
             cx={previewCx}
@@ -625,13 +726,14 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
             strokeDashoffset={previewOffset}
             transform={`rotate(-90 ${previewCx.toFixed(1)} ${previewCy.toFixed(1)})`}
           />
-          <g opacity={0.38 + Math.min(0.62, activePreview.progress * 0.62)}>
+          <g opacity={0.42 + Math.min(0.58, activePreview.progress * 0.58)}>
             <CelestialBodyGlyph
               type={activePreview.celestialType}
               cx={previewCx}
               cy={previewCy}
-              scale={(compact ? 0.55 : 0.86) * (0.72 + activePreview.progress * 0.28)}
+              scale={(compact ? 0.55 : 0.86) * (0.74 + activePreview.progress * 0.26)}
               uid={uid}
+              animate={activePreview.isRunning}
             />
           </g>
         </g>
@@ -640,9 +742,14 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
   );
 };
 
-export const CelestialSwatch: React.FC<{ type: CelestialType; size?: number }> = ({
+export const CelestialSwatch: React.FC<{
+  type: CelestialType;
+  size?: number;
+  animate?: boolean;
+}> = ({
   type,
   size = 24,
+  animate = false,
 }) => {
   const uid = React.useId().replace(/:/g, '');
   return (
@@ -694,7 +801,7 @@ export const CelestialSwatch: React.FC<{ type: CelestialType; size?: number }> =
         </linearGradient>
       </defs>
       <rect width="44" height="44" rx="8" fill="#0F172A" />
-      <CelestialBodyGlyph type={type} cx={22} cy={22} scale={0.76} uid={uid} />
+      <CelestialBodyGlyph type={type} cx={22} cy={22} scale={0.76} uid={uid} animate={animate} />
     </svg>
   );
 };

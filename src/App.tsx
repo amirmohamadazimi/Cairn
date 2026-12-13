@@ -5,7 +5,9 @@ import { FocusView } from './components/FocusView';
 import { SanctuaryView } from './components/SanctuaryView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { LogView } from './components/LogView';
+import { FloatingMiniWindow } from './components/FloatingMiniWindow';
 import { useFocusStore } from './hooks/useFocusStore';
+import { useFocusTimer } from './hooks/useFocusTimer';
 import type { NavTab } from './types/focus';
 import { calculateStreak } from './utils/focusEngine';
 
@@ -29,6 +31,12 @@ function CairnWorkspace() {
     }, 3200);
   }, []);
 
+  const timer = useFocusTimer({
+    tags: store.tags,
+    onLogSession: store.addSession,
+    onNotify: notify,
+  });
+
   const streak = useMemo(
     () => calculateStreak(store.sessions, new Date()),
     [store.sessions]
@@ -45,7 +53,7 @@ function CairnWorkspace() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-[#0F172A] flex flex-col">
+    <div className="min-h-screen max-w-full overflow-x-clip bg-[#F8F9FA] text-[#0F172A] flex flex-col">
       {/* Strict 3-zone Top Bar Contract */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
@@ -135,7 +143,7 @@ function CairnWorkspace() {
       </header>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="flex-1 min-w-0 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
         {store.authError && (
           <div
             role="alert"
@@ -168,6 +176,7 @@ function CairnWorkspace() {
             tags={store.tags}
             dailyGoalMinutes={store.preferences.dailyGoalMinutes}
             currentStreak={streak.currentStreak}
+            timer={timer}
             onLogSession={store.addSession}
             onAddTag={store.addTag}
             onDeleteSession={store.deleteSession}
@@ -207,12 +216,20 @@ function CairnWorkspace() {
         )}
       </main>
 
+      {/* Desktop Floating Mini-Window (Document PiP / Video PiP / Draggable fallback) */}
+      <FloatingMiniWindow
+        timer={timer}
+        onJumpToFocus={activeTab !== 'focus' ? () => setActiveTab('focus') : undefined}
+      />
+
       {/* Quiet Toast Feedback */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-40 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg"
+          className={`fixed bottom-5 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg ${
+            timer.floatMode === 'in-app' ? 'left-5' : 'right-5'
+          }`}
         >
           {toastMessage}
         </div>

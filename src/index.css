@@ -28,6 +28,126 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Compositor-only celestial animations (transform & opacity only) */
+@keyframes cosmos-twinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes cosmos-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3.5px, 0);
+  }
+}
+
+@keyframes cosmos-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cosmos-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes cosmos-breathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes cosmos-orbit {
+  0% {
+    transform: rotate(0deg) translateX(22px) rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg) translateX(22px) rotate(-360deg);
+  }
+}
+
+@keyframes cosmos-shoot {
+  0%, 82% {
+    opacity: 0;
+    transform: translate3d(-24px, -14px, 0);
+  }
+  87% {
+    opacity: 0.85;
+  }
+  96% {
+    opacity: 0;
+    transform: translate3d(96px, 52px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(96px, 52px, 0);
+  }
+}
+
+.cosmos-pivot {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.cosmos-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cosmos-twinkle 4.2s ease-in-out infinite;
+}
+
+.cosmos-float {
+  animation: cosmos-float 6.5s ease-in-out infinite;
+}
+
+.cosmos-spin-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cosmos-spin 24s linear infinite;
+}
+
+.cosmos-spin-medium {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cosmos-spin 12s linear infinite;
+}
+
+.cosmos-spin-reverse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cosmos-spin-reverse 17s linear infinite;
+}
+
+.cosmos-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cosmos-breathe 4.8s ease-in-out infinite;
+}
+
+.cosmos-shoot {
+  animation: cosmos-shoot 11s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

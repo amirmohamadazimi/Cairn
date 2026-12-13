@@ -5,6 +5,8 @@ import {
   buildDailySeries,
   buildTagBreakdown,
   calculateStreak,
+  computeElapsedMinutes,
+  computeRemainingSeconds,
   createSeedData,
   determineCelestialType,
   formatClock,
@@ -156,4 +158,20 @@ test('format helpers format clocks, minutes, and deduplicated tags cleanly', () 
   assert.equal(formatMinutes(120), '2h');
   assert.equal(formatMinutes(135), '2h 15m');
   assert.deepEqual(normalizeTagList([' Design ', 'design', 'Writing']), ['Design', 'Writing']);
+});
+
+test('wall-clock timer helpers remain accurate across long background jumps', () => {
+  const start = 1_700_000_000_000;
+  const endAtMs = start + 25 * 60 * 1000; // 25 minutes
+  // Simulate tab waking up after 10 minutes + 500ms of background throttling
+  const afterTenMin = start + 10 * 60 * 1000 + 500;
+  assert.equal(computeRemainingSeconds(endAtMs, afterTenMin), 15 * 60);
+
+  // Simulate waking up past completion time
+  const afterThirtyMin = start + 30 * 60 * 1000;
+  assert.equal(computeRemainingSeconds(endAtMs, afterThirtyMin), 0);
+
+  assert.equal(computeElapsedMinutes(25, 0, true), 25);
+  assert.equal(computeElapsedMinutes(25, 15 * 60, false), 10);
+  assert.equal(computeElapsedMinutes(25, 25 * 60 - 10, false), 1);
 });

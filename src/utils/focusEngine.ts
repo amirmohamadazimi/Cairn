@@ -222,6 +222,33 @@ export function formatClock(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+/**
+ * Computes exact remaining countdown seconds from a wall-clock target epoch.
+ * Immune to browser background tab setInterval throttling.
+ */
+export function computeRemainingSeconds(endAtMs: number, nowMs: number): number {
+  const remainingMs = Math.max(0, endAtMs - nowMs);
+  return Math.ceil(remainingMs / 1000);
+}
+
+/**
+ * Computes logged elapsed minutes for a focus session based on wall-clock delta.
+ */
+export function computeElapsedMinutes(
+  targetMinutes: number,
+  remainingSeconds: number,
+  completedNaturally: boolean
+): number {
+  if (completedNaturally || remainingSeconds <= 0) {
+    return Math.max(MIN_DURATION_MINUTES, Math.min(MAX_DURATION_MINUTES, Math.round(targetMinutes)));
+  }
+  const elapsedSec = Math.max(0, targetMinutes * 60 - remainingSeconds);
+  return Math.max(
+    MIN_DURATION_MINUTES,
+    Math.min(MAX_DURATION_MINUTES, Math.round(elapsedSec / 60))
+  );
+}
+
 export function formatTimeOfDay(epochMs: number): string {
   const d = new Date(epochMs);
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
