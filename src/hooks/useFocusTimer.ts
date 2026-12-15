@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CelestialType, FocusSession, FocusTag, SessionDraftInput } from '../types/focus';
+import type {
+  CelestialType,
+  FocusSession,
+  FocusTag,
+  PomodoroPreset,
+  SessionDraftInput,
+  TimerPhase,
+} from '../types/focus';
 import {
   CELESTIAL_CATALOG,
   computeElapsedMinutes,
@@ -13,6 +20,14 @@ import {
 
 export type TimerState = 'idle' | 'running' | 'paused';
 export type FloatMode = 'closed' | 'doc-pip' | 'video-pip' | 'in-app';
+
+export const POMODORO_PRESETS: readonly PomodoroPreset[] = [
+  { id: '15-3', label: '15 / 3', focusMinutes: 15, restMinutes: 3 },
+  { id: '25-5', label: '25 / 5', focusMinutes: 25, restMinutes: 5 },
+  { id: '45-10', label: '45 / 10', focusMinutes: 45, restMinutes: 10 },
+  { id: '50-10', label: '50 / 10', focusMinutes: 50, restMinutes: 10 },
+  { id: '90-20', label: '90 / 20', focusMinutes: 90, restMinutes: 20 },
+];
 
 interface DocumentPictureInPictureApi {
   requestWindow: (options?: { width?: number; height?: number }) => Promise<Window>;
@@ -37,7 +52,11 @@ export interface FocusTimerController {
   selectedTags: string[];
   setSelectedTags: React.Dispatch<React.SetStateAction<string[]>>;
   toggleTag: (tagName: string) => void;
+  phase: TimerPhase;
   targetMinutes: number;
+  restMinutes: number;
+  autoStartRest: boolean;
+  setAutoStartRest: (value: boolean) => void;
   remainingSeconds: number;
   timerState: TimerState;
   progressRatio: number;
@@ -46,8 +65,11 @@ export interface FocusTimerController {
   setFormError: (msg: string | null) => void;
   lastLoggedSessionId: string | null;
   setLastLoggedSessionId: (id: string | null) => void;
-  selectPreset: (minutes: number) => void;
+  selectPreset: (focusMinutes: number, restMinutes?: number) => void;
+  switchPhase: (nextPhase: TimerPhase) => void;
   startTimer: () => void;
+  startRestNow: (minutes?: number) => void;
+  skipRest: () => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
   resetTimer: () => void;
@@ -58,17 +80,45 @@ export interface FocusTimerController {
   closeFloatWindow: () => void;
 }
 
+function playGentleChime(kind: 'focus-done' | 'rest-done'): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = kind === 'focus-done' ? [523.25, 659.25, 783.99] : [659.25, 523.25];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + idx * 0.14;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.06, start + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.48);
+    });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 1200);
+  } catch {
+    // Ignore audio context autoplay restrictions
+  }
+}
+
 function copyStylesToWindow(targetWin: Window) {
   const head = targetWin.document.head;
-  // Clone stylesheet links and inline style tags
   Array.from(document.querySelectorAll('link[rel="stylesheet"], style')).forEach((node) => {
     head.appendChild(node.cloneNode(true));
   });
-  // Fallback for CSSOM-only style sheets
   Array.from(document.styleSheets).forEach((sheet) => {
     try {
       if (!sheet.href && sheet.ownerNode instanceof HTMLStyleElement && sheet.ownerNode.textContent) {
-        return; // already cloned
+        return;
       }
       if (!sheet.href && sheet.cssRules) {
         const styleEl = targetWin.document.createElement('style');
@@ -88,23 +138,30 @@ function drawPiPCanvasFrame(
   width: number,
   height: number,
   state: {
+    phase: TimerPhase;
     remainingSeconds: number;
-    targetMinutes: number;
+    phaseTotalMinutes: number;
     timerState: TimerState;
     taskTitle: string;
     celestialType: CelestialType;
     nowMs: number;
   }
 ) {
-  // Deep cosmic gradient background
-  const bg = ctx.createRadialGradient(width * 0.3, height * 0.25, 10, width * 0.5, height * 0.5, width * 0.85);
-  bg.addColorStop(0, '#172546');
-  bg.addColorStop(0.6, '#0E172E');
+  const isRest = state.phase === 'rest';
+  const bg = ctx.createRadialGradient(
+    width * 0.3,
+    height * 0.25,
+    10,
+    width * 0.5,
+    height * 0.5,
+    width * 0.85
+  );
+  bg.addColorStop(0, isRest ? '#1F1B46' : '#172546');
+  bg.addColorStop(0.6, isRest ? '#13112E' : '#0E172E');
   bg.addColorStop(1, '#080D1B');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  // Twinkling background stars
   const t = state.nowMs / 1000;
   const stars = [
     [0.12, 0.18, 1.3],
@@ -125,12 +182,14 @@ function drawPiPCanvasFrame(
     ctx.fill();
   }
 
-  // Progress arc + animated celestial core on left
   const cx = 92;
   const cy = height / 2;
   const radius = 52;
-  const totalSec = Math.max(1, state.targetMinutes * 60);
-  const progress = state.timerState === 'idle' ? 0 : Math.min(1, Math.max(0, (totalSec - state.remainingSeconds) / totalSec));
+  const totalSec = Math.max(1, state.phaseTotalMinutes * 60);
+  const progress =
+    state.timerState === 'idle'
+      ? 0
+      : Math.min(1, Math.max(0, (totalSec - state.remainingSeconds) / totalSec));
 
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
   ctx.lineWidth = 4.5;
@@ -139,29 +198,33 @@ function drawPiPCanvasFrame(
   ctx.stroke();
 
   const meta = CELESTIAL_CATALOG[state.celestialType];
-  ctx.strokeStyle = state.timerState === 'running' ? '#2DD4BF' : '#94A3B8';
+  ctx.strokeStyle = isRest
+    ? '#A78BFA'
+    : state.timerState === 'running'
+    ? '#2DD4BF'
+    : '#94A3B8';
   ctx.lineWidth = 5;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
   ctx.stroke();
 
-  // Gentle floating celestial orb inside ring
   const floatY = Math.sin(t * 1.6) * 3;
+  const primaryCol = isRest ? '#C4B5FD' : meta.primaryColor;
+  const glowCol = isRest ? 'rgba(167, 139, 250, 0.48)' : meta.glowColor;
   const orbGlow = ctx.createRadialGradient(cx, cy + floatY, 4, cx, cy + floatY, 34);
-  orbGlow.addColorStop(0, meta.primaryColor);
-  orbGlow.addColorStop(0.55, meta.glowColor);
+  orbGlow.addColorStop(0, primaryCol);
+  orbGlow.addColorStop(0.55, glowCol);
   orbGlow.addColorStop(1, 'rgba(8, 13, 27, 0)');
   ctx.fillStyle = orbGlow;
   ctx.beginPath();
   ctx.arc(cx, cy + floatY, 34, 0, Math.PI * 2);
   ctx.fill();
 
-  // Orbiting ring for wormhole/jupiter/sun flair
   ctx.save();
   ctx.translate(cx, cy + floatY);
   ctx.rotate(t * 0.45);
-  ctx.strokeStyle = meta.primaryColor;
+  ctx.strokeStyle = primaryCol;
   ctx.globalAlpha = 0.7;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -169,41 +232,40 @@ function drawPiPCanvasFrame(
   ctx.stroke();
   ctx.restore();
 
-  ctx.fillStyle = state.celestialType === 'wormhole' ? '#020617' : meta.primaryColor;
+  ctx.fillStyle = !isRest && state.celestialType === 'wormhole' ? '#020617' : primaryCol;
   ctx.beginPath();
   ctx.arc(cx, cy + floatY, 13, 0, Math.PI * 2);
   ctx.fill();
-  if (state.celestialType === 'wormhole') {
-    ctx.strokeStyle = '#E0F2FE';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
 
-  // Right side: countdown clock + task info
   const textX = 166;
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = isRest ? '#C4B5FD' : '#94A3B8';
   ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
-  const statusLabel =
-    state.timerState === 'running'
-      ? 'FOCUSING'
-      : state.timerState === 'paused'
-      ? 'PAUSED'
-      : 'READY';
+  const statusLabel = isRest
+    ? state.timerState === 'paused'
+      ? 'REST PAUSED'
+      : 'RESTING'
+    : state.timerState === 'running'
+    ? 'FOCUSING'
+    : state.timerState === 'paused'
+    ? 'PAUSED'
+    : 'READY';
   ctx.fillText(`CAIRN · ${statusLabel}`, textX, 68);
 
   ctx.fillStyle = '#F8FAFC';
   ctx.font = '600 44px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText(formatClock(state.remainingSeconds), textX, 120);
 
-  const label = state.taskTitle.trim() || `${meta.name} (${state.targetMinutes}m)`;
-  const truncated = label.length > 24 ? `${label.slice(0, 23)}…` : label;
+  const label = isRest
+    ? 'Step away, stretch & breathe'
+    : state.taskTitle.trim() || `${meta.name} (${state.phaseTotalMinutes}m)`;
+  const truncated = label.length > 25 ? `${label.slice(0, 24)}…` : label;
   ctx.fillStyle = '#CBD5E1';
   ctx.font = '500 13px ui-sans-serif, system-ui, sans-serif';
   ctx.fillText(truncated, textX, 150);
 
-  ctx.fillStyle = '#5EEAD4';
+  ctx.fillStyle = isRest ? '#C4B5FD' : '#5EEAD4';
   ctx.font = '500 11px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText(meta.name, textX, 174);
+  ctx.fillText(isRest ? 'Pomodoro Rest' : meta.name, textX, 174);
 }
 
 export function useFocusTimer({
@@ -211,8 +273,12 @@ export function useFocusTimer({
   onLogSession,
   onNotify,
 }: UseFocusTimerOptions): FocusTimerController {
-  const [targetMinutes, setTargetMinutes] = useState<number>(25);
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(25 * 60);
+  // Default to 50/10 Pomodoro per user request
+  const [phase, setPhase] = useState<TimerPhase>('focus');
+  const [targetMinutes, setTargetMinutes] = useState<number>(50);
+  const [restMinutes, setRestMinutes] = useState<number>(10);
+  const [autoStartRest, setAutoStartRest] = useState<boolean>(true);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(50 * 60);
   const [timerState, setTimerState] = useState<TimerState>('idle');
 
   const [taskTitle, setTaskTitleState] = useState('');
@@ -222,20 +288,18 @@ export function useFocusTimer({
   const [formError, setFormError] = useState<string | null>(null);
   const [lastLoggedSessionId, setLastLoggedSessionId] = useState<string | null>(null);
 
-  // Floating window state
   const [floatMode, setFloatMode] = useState<FloatMode>('closed');
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
 
   // Wall-clock deadline refs — immune to background setInterval throttling
   const endAtMsRef = useRef<number | null>(null);
-  const pausedRemainingMsRef = useRef<number>(25 * 60 * 1000);
+  const pausedRemainingMsRef = useRef<number>(50 * 60 * 1000);
   const sessionStartedAtRef = useRef<number | null>(null);
   const completingRef = useRef<boolean>(false);
   const originalTitleRef = useRef<string>(
     typeof document !== 'undefined' ? document.title : 'Cairn'
   );
 
-  // Video PiP resources
   const videoPipRef = useRef<{
     canvas: HTMLCanvasElement;
     video: HTMLVideoElement;
@@ -243,11 +307,13 @@ export function useFocusTimer({
     stream: MediaStream;
   } | null>(null);
 
-  // Keep latest values accessible to callbacks & canvas renderer
   const latestRef = useRef({
     taskTitle,
     selectedTags,
+    phase,
     targetMinutes,
+    restMinutes,
+    autoStartRest,
     remainingSeconds,
     timerState,
     onLogSession,
@@ -256,7 +322,10 @@ export function useFocusTimer({
   latestRef.current = {
     taskTitle,
     selectedTags,
+    phase,
     targetMinutes,
+    restMinutes,
+    autoStartRest,
     remainingSeconds,
     timerState,
     onLogSession,
@@ -283,14 +352,79 @@ export function useFocusTimer({
     });
   }, []);
 
-  const selectPreset = useCallback((mins: number) => {
+  const selectPreset = useCallback((focusMins: number, nextRestMins?: number) => {
     if (latestRef.current.timerState !== 'idle') return;
-    setTargetMinutes(mins);
-    setRemainingSeconds(mins * 60);
+    const matched = POMODORO_PRESETS.find((p) => p.focusMinutes === focusMins);
+    const resolvedRest = nextRestMins ?? matched?.restMinutes ?? Math.max(3, Math.round(focusMins / 5));
+    setTargetMinutes(focusMins);
+    setRestMinutes(resolvedRest);
+    const activeMins = latestRef.current.phase === 'rest' ? resolvedRest : focusMins;
+    setRemainingSeconds(activeMins * 60);
+    pausedRemainingMsRef.current = activeMins * 60 * 1000;
+  }, []);
+
+  const switchPhase = useCallback((nextPhase: TimerPhase) => {
+    if (latestRef.current.timerState === 'running') return;
+    setFormError(null);
+    setPhase(nextPhase);
+    const mins =
+      nextPhase === 'rest' ? latestRef.current.restMinutes : latestRef.current.targetMinutes;
+    endAtMsRef.current = null;
     pausedRemainingMsRef.current = mins * 60 * 1000;
+    sessionStartedAtRef.current = null;
+    setTimerState('idle');
+    setRemainingSeconds(mins * 60);
+  }, []);
+
+  const startRestNow = useCallback((customMinutes?: number) => {
+    setFormError(null);
+    const mins = Math.max(1, Math.min(60, customMinutes ?? latestRef.current.restMinutes));
+    const totalMs = mins * 60 * 1000;
+    const now = Date.now();
+    setPhase('rest');
+    if (customMinutes !== undefined) {
+      setRestMinutes(mins);
+    }
+    sessionStartedAtRef.current = now;
+    pausedRemainingMsRef.current = totalMs;
+    endAtMsRef.current = now + totalMs;
+    setRemainingSeconds(mins * 60);
+    setTimerState('running');
+  }, []);
+
+  const skipRest = useCallback(() => {
+    const focusMins = latestRef.current.targetMinutes;
+    endAtMsRef.current = null;
+    pausedRemainingMsRef.current = focusMins * 60 * 1000;
+    sessionStartedAtRef.current = null;
+    setPhase('focus');
+    setTimerState('idle');
+    setRemainingSeconds(focusMins * 60);
+  }, []);
+
+  const completeRestNaturally = useCallback(() => {
+    if (completingRef.current) return;
+    completingRef.current = true;
+    try {
+      const focusMins = latestRef.current.targetMinutes;
+      playGentleChime('rest-done');
+      endAtMsRef.current = null;
+      pausedRemainingMsRef.current = focusMins * 60 * 1000;
+      sessionStartedAtRef.current = null;
+      setPhase('focus');
+      setTimerState('idle');
+      setRemainingSeconds(focusMins * 60);
+      latestRef.current.onNotify('Rest complete — ready for your next focus block');
+    } finally {
+      completingRef.current = false;
+    }
   }, []);
 
   const finishActiveSession = useCallback(async (status: 'completed' | 'abandoned') => {
+    if (latestRef.current.phase === 'rest') {
+      skipRest();
+      return;
+    }
     if (completingRef.current) return;
     completingRef.current = true;
     try {
@@ -298,11 +432,12 @@ export function useFocusTimer({
         taskTitle: title,
         selectedTags: activeTags,
         targetMinutes: target,
+        restMinutes: restMins,
+        autoStartRest: shouldAutoRest,
         onLogSession: logSession,
         onNotify: notify,
       } = latestRef.current;
 
-      // Compute exact wall-clock remaining seconds at the instant of finishing
       const liveRemaining =
         endAtMsRef.current !== null
           ? computeRemainingSeconds(endAtMsRef.current, Date.now())
@@ -322,48 +457,75 @@ export function useFocusTimer({
       });
 
       if (result.ok) {
-        endAtMsRef.current = null;
-        pausedRemainingMsRef.current = target * 60 * 1000;
-        sessionStartedAtRef.current = null;
-        setTimerState('idle');
-        setRemainingSeconds(target * 60);
         setTaskTitleState('');
         setLastLoggedSessionId(result.session.id);
         const skyName = CELESTIAL_CATALOG[result.session.celestialType].name;
-        notify(
-          status === 'completed'
-            ? `Added ${skyName} to your sky (${formatMinutes(result.session.durationMinutes)})`
-            : `Logged unfinished session (${formatMinutes(result.session.durationMinutes)})`
-        );
+
+        if (status === 'completed' && shouldAutoRest) {
+          // Smooth Pomodoro handoff into paired Rest session
+          playGentleChime('focus-done');
+          const restMs = restMins * 60 * 1000;
+          const now = Date.now();
+          setPhase('rest');
+          sessionStartedAtRef.current = now;
+          pausedRemainingMsRef.current = restMs;
+          endAtMsRef.current = now + restMs;
+          setRemainingSeconds(restMins * 60);
+          setTimerState('running');
+          notify(
+            `Added ${skyName} (${formatMinutes(result.session.durationMinutes)}) · ${restMins}m rest started`
+          );
+        } else {
+          endAtMsRef.current = null;
+          pausedRemainingMsRef.current = target * 60 * 1000;
+          sessionStartedAtRef.current = null;
+          setPhase('focus');
+          setTimerState('idle');
+          setRemainingSeconds(target * 60);
+          notify(
+            status === 'completed'
+              ? `Added ${skyName} to your sky (${formatMinutes(result.session.durationMinutes)})`
+              : `Logged unfinished session (${formatMinutes(result.session.durationMinutes)})`
+          );
+        }
       } else {
         setFormError(result.error);
       }
     } finally {
       completingRef.current = false;
     }
-  }, []);
+  }, [skipRest]);
 
   const startTimer = useCallback(() => {
     setFormError(null);
-    const { taskTitle: title, selectedTags: activeTags, targetMinutes: target, timerState: state } =
-      latestRef.current;
+    const {
+      taskTitle: title,
+      selectedTags: activeTags,
+      phase: curPhase,
+      targetMinutes: target,
+      restMinutes: restMins,
+      timerState: state,
+    } = latestRef.current;
 
-    if (!title.trim()) {
-      setFormError('Enter what you are focusing on before starting the timer.');
-      return;
-    }
-    if (activeTags.length === 0) {
-      setFormError('Select or add at least one tag for this task.');
-      return;
+    if (curPhase === 'focus') {
+      if (!title.trim()) {
+        setFormError('Enter what you are focusing on before starting the timer.');
+        return;
+      }
+      if (activeTags.length === 0) {
+        setFormError('Select or add at least one tag for this task.');
+        return;
+      }
     }
 
+    const activeMins = curPhase === 'rest' ? restMins : target;
     const now = Date.now();
     if (state === 'idle') {
-      const totalMs = target * 60 * 1000;
+      const totalMs = activeMins * 60 * 1000;
       sessionStartedAtRef.current = now;
       pausedRemainingMsRef.current = totalMs;
       endAtMsRef.current = now + totalMs;
-      setRemainingSeconds(target * 60);
+      setRemainingSeconds(activeMins * 60);
     } else if (state === 'paused') {
       endAtMsRef.current = now + Math.max(1000, pausedRemainingMsRef.current);
     }
@@ -393,12 +555,15 @@ export function useFocusTimer({
   }, []);
 
   const resetTimer = useCallback(() => {
-    const target = latestRef.current.targetMinutes;
+    const mins =
+      latestRef.current.phase === 'rest'
+        ? latestRef.current.restMinutes
+        : latestRef.current.targetMinutes;
     endAtMsRef.current = null;
-    pausedRemainingMsRef.current = target * 60 * 1000;
+    pausedRemainingMsRef.current = mins * 60 * 1000;
     sessionStartedAtRef.current = null;
     setTimerState('idle');
-    setRemainingSeconds(target * 60);
+    setRemainingSeconds(mins * 60);
   }, []);
 
   // Wall-clock tick loop + visibility/focus resync
@@ -410,7 +575,11 @@ export function useFocusTimer({
       const secs = computeRemainingSeconds(endAtMsRef.current, Date.now());
       setRemainingSeconds(secs);
       if (secs <= 0 && !completingRef.current) {
-        void finishActiveSession('completed');
+        if (latestRef.current.phase === 'rest') {
+          completeRestNaturally();
+        } else {
+          void finishActiveSession('completed');
+        }
       }
     };
 
@@ -430,20 +599,24 @@ export function useFocusTimer({
       window.removeEventListener('focus', handleVisibility);
       window.removeEventListener('pageshow', handleVisibility);
     };
-  }, [timerState, finishActiveSession]);
+  }, [timerState, finishActiveSession, completeRestNaturally]);
 
-  // Keep browser tab title synced to live timer so users can glance while in other tabs
+  // Keep browser tab title synced to live wall-clock countdown
   useEffect(() => {
     if (typeof document === 'undefined') return;
     if (timerState === 'running') {
-      const label = taskTitle.trim() ? `${taskTitle.trim().slice(0, 28)} · ` : '';
-      document.title = `${formatClock(remainingSeconds)} · ${label}Cairn`;
+      if (phase === 'rest') {
+        document.title = `Rest ${formatClock(remainingSeconds)} · Cairn`;
+      } else {
+        const label = taskTitle.trim() ? `${taskTitle.trim().slice(0, 26)} · ` : '';
+        document.title = `${formatClock(remainingSeconds)} · ${label}Cairn`;
+      }
     } else if (timerState === 'paused') {
       document.title = `Paused ${formatClock(remainingSeconds)} · Cairn`;
     } else {
       document.title = originalTitleRef.current;
     }
-  }, [timerState, remainingSeconds, taskTitle]);
+  }, [timerState, remainingSeconds, taskTitle, phase]);
 
   useEffect(() => {
     return () => {
@@ -478,7 +651,6 @@ export function useFocusTimer({
     setFloatMode('closed');
   }, [pipWindow, cleanupVideoPiP]);
 
-  // Cleanup floating windows on unmount
   useEffect(() => {
     return () => {
       if (pipWindow && !pipWindow.closed) {
@@ -498,13 +670,13 @@ export function useFocusTimer({
       return;
     }
 
-    // Tier 1: Document Picture-in-Picture (interactive OS-level floating desktop window)
     const docPiP = (window as WindowWithDocPiP).documentPictureInPicture;
     if (docPiP && typeof docPiP.requestWindow === 'function') {
       try {
         const win = await docPiP.requestWindow({ width: 320, height: 224 });
         win.document.title = 'Cairn Mini';
         copyStylesToWindow(win);
+        win.document.documentElement.classList.add('dark');
         win.document.body.className = 'bg-[#0B1120] text-white m-0 overflow-hidden antialiased';
         win.addEventListener('pagehide', () => {
           setPipWindow(null);
@@ -514,11 +686,10 @@ export function useFocusTimer({
         setFloatMode('doc-pip');
         return;
       } catch {
-        // Blocked by iframe sandbox or browser policy; cascade to Tier 2
+        // Fall through to Tier 2
       }
     }
 
-    // Tier 2: HTML5 Video Picture-in-Picture backed by live Canvas stream
     if (
       typeof document !== 'undefined' &&
       'pictureInPictureEnabled' in document &&
@@ -539,8 +710,9 @@ export function useFocusTimer({
                 ? computeRemainingSeconds(endAtMsRef.current, Date.now())
                 : cur.remainingSeconds;
             drawPiPCanvasFrame(ctx, canvas.width, canvas.height, {
+              phase: cur.phase,
               remainingSeconds: liveSec,
-              targetMinutes: cur.targetMinutes,
+              phaseTotalMinutes: cur.phase === 'rest' ? cur.restMinutes : cur.targetMinutes,
               timerState: cur.timerState,
               taskTitle: cur.taskTitle,
               celestialType: determineCelestialType(cur.targetMinutes, 'completed'),
@@ -581,18 +753,19 @@ export function useFocusTimer({
         }
       } catch {
         cleanupVideoPiP();
-        // Blocked by iframe sandbox or headless browser; cascade to Tier 3
       }
     }
 
-    // Tier 3: Draggable in-app floating mini-window (always available)
     setFloatMode('in-app');
   }, [floatMode, closeFloatWindow, cleanupVideoPiP]);
 
-  const totalSec = Math.max(1, targetMinutes * 60);
+  const activeTotalSec = Math.max(1, (phase === 'rest' ? restMinutes : targetMinutes) * 60);
   const progressRatio = useMemo(
-    () => (timerState === 'idle' ? 0 : Math.min(1, Math.max(0, (totalSec - remainingSeconds) / totalSec))),
-    [timerState, totalSec, remainingSeconds]
+    () =>
+      timerState === 'idle'
+        ? 0
+        : Math.min(1, Math.max(0, (activeTotalSec - remainingSeconds) / activeTotalSec)),
+    [timerState, activeTotalSec, remainingSeconds]
   );
 
   const projectedCelestialType = useMemo(
@@ -606,7 +779,11 @@ export function useFocusTimer({
     selectedTags,
     setSelectedTags,
     toggleTag,
+    phase,
     targetMinutes,
+    restMinutes,
+    autoStartRest,
+    setAutoStartRest,
     remainingSeconds,
     timerState,
     progressRatio,
@@ -616,7 +793,10 @@ export function useFocusTimer({
     lastLoggedSessionId,
     setLastLoggedSessionId,
     selectPreset,
+    switchPhase,
     startTimer,
+    startRestNow,
+    skipRest,
     pauseTimer,
     resumeTimer,
     resetTimer,

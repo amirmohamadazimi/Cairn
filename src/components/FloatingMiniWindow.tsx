@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, GripHorizontal, Pause, Play, X } from 'lucide-react';
+import { Check, Coffee, GripHorizontal, Pause, Play, SkipForward, X } from 'lucide-react';
 import type { FocusTimerController } from '../hooks/useFocusTimer';
 import { CELESTIAL_CATALOG, formatClock } from '../utils/focusEngine';
 import { CelestialSwatch } from './SkyIllustration';
@@ -16,25 +16,33 @@ const MiniWindowContent: React.FC<{
   onJumpToFocus?: () => void;
   onPointerDownHeader?: (e: React.PointerEvent<HTMLDivElement>) => void;
 }> = ({ timer, isDocPiP, onJumpToFocus, onPointerDownHeader }) => {
+  const isRest = timer.phase === 'rest';
   const celestialMeta = CELESTIAL_CATALOG[timer.projectedCelestialType];
   const ringRadius = 24;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - timer.progressRatio);
 
-  const statusText =
-    timer.timerState === 'running'
-      ? 'Focusing'
-      : timer.timerState === 'paused'
-      ? 'Paused'
-      : 'Ready';
+  const statusText = isRest
+    ? timer.timerState === 'paused'
+      ? 'Rest paused'
+      : timer.timerState === 'running'
+      ? 'Resting'
+      : 'Rest ready'
+    : timer.timerState === 'running'
+    ? 'Focusing'
+    : timer.timerState === 'paused'
+    ? 'Paused'
+    : 'Ready';
 
   return (
     <div
       data-testid="floating-mini-window"
-      className={`bg-[#0B1120] text-slate-100 select-none flex flex-col justify-between ${
+      className={`text-slate-100 select-none flex flex-col justify-between ${
+        isRest ? 'bg-[#120F26]' : 'bg-[#0B1120]'
+      } ${
         isDocPiP
           ? 'w-full h-screen max-w-md mx-auto p-4'
-          : 'w-[288px] rounded-xl border border-slate-700/80 shadow-2xl overflow-hidden'
+          : 'w-[292px] rounded-xl border border-slate-700/80 shadow-2xl overflow-hidden'
       }`}
     >
       {/* Top Drag / Header Bar */}
@@ -56,7 +64,11 @@ const MiniWindowContent: React.FC<{
           <span aria-hidden="true" className="text-slate-600">
             ·
           </span>
-          <span className="text-[11px] font-medium text-teal-300 whitespace-nowrap">
+          <span
+            className={`text-[11px] font-medium whitespace-nowrap ${
+              isRest ? 'text-violet-300' : 'text-teal-300'
+            }`}
+          >
             {statusText}
           </span>
         </div>
@@ -85,8 +97,12 @@ const MiniWindowContent: React.FC<{
       </div>
 
       {/* Main Cosmic Countdown Stage */}
-      <div className={isDocPiP ? 'py-3 flex items-center gap-3.5' : 'px-4 py-3.5 flex items-center gap-3.5'}>
-        {/* Mini orbital progress ring + live animated celestial glyph */}
+      <div
+        className={
+          isDocPiP ? 'py-3 flex items-center gap-3.5' : 'px-4 py-3.5 flex items-center gap-3.5'
+        }
+      >
+        {/* Mini orbital progress ring + live animated celestial glyph or rest moon */}
         <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
           <svg className="w-full h-full -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
             <circle
@@ -102,7 +118,9 @@ const MiniWindowContent: React.FC<{
               cy="28"
               r={ringRadius}
               fill="none"
-              stroke={timer.timerState === 'running' ? '#2DD4BF' : '#64748B'}
+              stroke={
+                isRest ? '#A78BFA' : timer.timerState === 'running' ? '#2DD4BF' : '#64748B'
+              }
               strokeWidth="3"
               strokeLinecap="round"
               strokeDasharray={ringCircumference}
@@ -111,11 +129,17 @@ const MiniWindowContent: React.FC<{
             />
           </svg>
           <div className="absolute inset-0 flex items-center justify-center">
-            <CelestialSwatch
-              type={timer.projectedCelestialType}
-              size={34}
-              animate={timer.timerState !== 'paused'}
-            />
+            {isRest ? (
+              <div className="w-8 h-8 rounded-lg bg-violet-950/90 flex items-center justify-center">
+                <Coffee className="w-4 h-4 text-violet-300" aria-hidden="true" />
+              </div>
+            ) : (
+              <CelestialSwatch
+                type={timer.projectedCelestialType}
+                size={34}
+                animate={timer.timerState !== 'paused'}
+              />
+            )}
           </div>
         </div>
 
@@ -128,9 +152,15 @@ const MiniWindowContent: React.FC<{
             {formatClock(timer.remainingSeconds)}
           </div>
           <p className="text-xs font-medium text-slate-200 truncate mt-1.5">
-            {timer.taskTitle.trim() || `${timer.targetMinutes}m focus block`}
+            {isRest
+              ? 'Breathe, stretch & recharge'
+              : timer.taskTitle.trim() || `${timer.targetMinutes}m focus block`}
           </p>
-          <p className="text-[11px] text-slate-400 truncate mt-0.5">{celestialMeta.name}</p>
+          <p className="text-[11px] text-slate-400 truncate mt-0.5">
+            {isRest
+              ? `${timer.targetMinutes}/${timer.restMinutes} Pomodoro Rest`
+              : celestialMeta.name}
+          </p>
         </div>
       </div>
 
@@ -150,14 +180,25 @@ const MiniWindowContent: React.FC<{
               <Pause className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Pause</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void timer.finishActiveSession('completed')}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-200 bg-teal-950/80 border border-teal-700/70 rounded-lg hover:bg-teal-900/80 transition-colors whitespace-nowrap"
-            >
-              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Finish</span>
-            </button>
+            {isRest ? (
+              <button
+                type="button"
+                onClick={timer.skipRest}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-200 bg-violet-950/80 border border-violet-700/70 rounded-lg hover:bg-violet-900/80 transition-colors whitespace-nowrap"
+              >
+                <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Skip rest</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void timer.finishActiveSession('completed')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-200 bg-teal-950/80 border border-teal-700/70 rounded-lg hover:bg-teal-900/80 transition-colors whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Finish</span>
+              </button>
+            )}
           </>
         ) : timer.timerState === 'paused' ? (
           <>
@@ -169,14 +210,25 @@ const MiniWindowContent: React.FC<{
               <Play className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Resume</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void timer.finishActiveSession('completed')}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-200 bg-teal-950/80 border border-teal-700/70 rounded-lg hover:bg-teal-900/80 transition-colors whitespace-nowrap"
-            >
-              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Finish</span>
-            </button>
+            {isRest ? (
+              <button
+                type="button"
+                onClick={timer.skipRest}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-200 bg-violet-950/80 border border-violet-700/70 rounded-lg hover:bg-violet-900/80 transition-colors whitespace-nowrap"
+              >
+                <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Skip rest</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void timer.finishActiveSession('completed')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-200 bg-teal-950/80 border border-teal-700/70 rounded-lg hover:bg-teal-900/80 transition-colors whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Finish</span>
+              </button>
+            )}
           </>
         ) : (
           <button
@@ -185,7 +237,7 @@ const MiniWindowContent: React.FC<{
             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-950 bg-white rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Start focus</span>
+            <span>{isRest ? 'Start rest' : 'Start focus'}</span>
           </button>
         )}
       </div>
@@ -197,14 +249,13 @@ export const FloatingMiniWindow: React.FC<FloatingMiniWindowProps> = ({
   timer,
   onJumpToFocus,
 }) => {
-  // Draggable position for Tier 3 in-app floating window (anchored bottom-right initially)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null);
 
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       if (!dragOffsetRef.current) return;
-      const widgetW = 288;
+      const widgetW = 292;
       const widgetH = 176;
       const nextX = Math.max(
         12,
@@ -241,7 +292,6 @@ export const FloatingMiniWindow: React.FC<FloatingMiniWindowProps> = ({
     }
   };
 
-  // Tier 1: Render live interactive React portal inside OS-level Document PiP window
   if (timer.floatMode === 'doc-pip' && timer.pipWindow) {
     return createPortal(
       <MiniWindowContent timer={timer} isDocPiP />,
@@ -249,7 +299,6 @@ export const FloatingMiniWindow: React.FC<FloatingMiniWindowProps> = ({
     );
   }
 
-  // Tier 3: Render draggable in-app floating mini-window
   if (timer.floatMode === 'in-app') {
     return (
       <div
@@ -272,6 +321,5 @@ export const FloatingMiniWindow: React.FC<FloatingMiniWindowProps> = ({
     );
   }
 
-  // Tier 2 ('video-pip') is rendered natively by the OS video PiP window; nothing extra needed in DOM
   return null;
 };

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -13,11 +19,27 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
-import type { FocusSession, FocusTag, SessionDraftInput, UserPreferences } from '../types/focus';
+import {
+  auth,
+  db,
+  getGoogleAccessToken,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  setGoogleAccessToken,
+  subscribeGoogleAccessToken,
+} from '../firebase';
+import type {
+  DailyGoalItem,
+  FocusSession,
+  FocusTag,
+  SessionDraftInput,
+  UserPreferences,
+} from '../types/focus';
 import {
   createSeedData,
   determineCelestialType,
+  formatDateKey,
   generateSafeId,
   isValidHexColor,
   MAX_DAILY_GOAL_MINUTES,
@@ -31,6 +53,42 @@ import {
 } from '../utils/focusEngine';
 
 const LOCAL_STORAGE_KEY = 'cairn_focus_workspace_v1';
+const DAILY_GOALS_STORAGE_KEY = 'cairn_daily_goals_v1';
+
+function loadDailyGoals(): DailyGoalItem[] {
+  try {
+    const raw = window.localStorage.getItem(DAILY_GOALS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (g): g is DailyGoalItem =>
+          typeof g === 'object' &&
+          g !== null &&
+          typeof g.id === 'string' &&
+          typeof g.title === 'string' &&
+          typeof g.dateKey === 'string'
+      )
+      .map((g) => ({
+        id: g.id,
+        title: g.title,
+        completed: Boolean(g.completed),
+        dateKey: g.dateKey,
+        createdAtMs: Number(g.createdAtMs || Date.now()),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveDailyGoals(goals: DailyGoalItem[]): void {
+  try {
+    window.localStorage.setItem(DAILY_GOALS_STORAGE_KEY, JSON.stringify(goals));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 interface LocalWorkspacePayload {
   preferences: UserPreferences;
@@ -107,13 +165,16 @@ export interface FocusStore {
   user: User | null;
   authReady: boolean;
   syncing: boolean;
+  googleAccessToken: string | null;
   preferences: UserPreferences;
   tags: FocusTag[];
   sessions: FocusSession[];
+  dailyGoals: DailyGoalItem[];
   hasLocalDataToImport: boolean;
   authError: string | null;
   signIn: () => Promise<void>;
   signOutUser: () => Promise<void>;
+  clearGoogleAccessToken: () => void;
   importLocalToCloud: () => Promise<void>;
   addSession: (
     draft: SessionDraftInput
@@ -133,6 +194,9 @@ export interface FocusStore {
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   deleteTag: (tagId: string) => Promise<void>;
   updateDailyGoal: (minutes: number) => Promise<void>;
+  addDailyGoal: (title: string) => { ok: true; goal: DailyGoalItem } | { ok: false; error: string };
+  toggleDailyGoal: (goalId: string) => void;
+  deleteDailyGoal: (goalId: string) => void;
 }
 
 export function useFocusStore(): FocusStore {
@@ -145,6 +209,9 @@ export function useFocusStore(): FocusStore {
   const [authReady, setAuthReady] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [googleAccessToken, setGoogleAccessTokenState] = useState<string | null>(() =>
+    getGoogleAccessToken()
+  );
 
   const [preferences, setPreferences] = useState<UserPreferences>(
     initialLocal.current.preferences
@@ -153,7 +220,20 @@ export function useFocusStore(): FocusStore {
   const [sessions, setSessions] = useState<FocusSession[]>(
     [...initialLocal.current.sessions].sort((a, b) => b.startedAtMs - a.startedAtMs)
   );
+  const [dailyGoals, setDailyGoals] = useState<DailyGoalItem[]>(() => loadDailyGoals());
   const [cloudReady, setCloudReady] = useState(false);
+
+  // Sync in-memory OAuth token updates
+  useEffect(() => {
+    return subscribeGoogleAccessToken((token) => {
+      setGoogleAccessTokenState(token);
+    });
+  }, []);
+
+  // Persist custom daily goals cleanly
+  useEffect(() => {
+    saveDailyGoals(dailyGoals);
+  }, [dailyGoals]);
 
   // Persist local workspace whenever signed out
   useEffect(() => {
@@ -167,6 +247,7 @@ export function useFocusStore(): FocusStore {
       setUser(firebaseUser);
       setAuthReady(true);
       if (!firebaseUser) {
+        setGoogleAccessToken(null);
         setCloudReady(false);
         const local = loadLocalWorkspace();
         setPreferences(local.preferences);
@@ -300,7 +381,11 @@ export function useFocusStore(): FocusStore {
   const signIn = useCallback(async () => {
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        setGoogleAccessToken(credential.accessToken);
+      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unable to sign in right now.';
       if (msg.includes('unauthorized-domain')) {
@@ -315,7 +400,12 @@ export function useFocusStore(): FocusStore {
 
   const signOutUser = useCallback(async () => {
     setAuthError(null);
+    setGoogleAccessToken(null);
     await signOut(auth);
+  }, []);
+
+  const clearGoogleAccessToken = useCallback(() => {
+    setGoogleAccessToken(null);
   }, []);
 
   const addTag = useCallback(
@@ -602,19 +692,51 @@ export function useFocusStore(): FocusStore {
     }
   }, [user]);
 
+  const addDailyGoal = useCallback(
+    (rawTitle: string): { ok: true; goal: DailyGoalItem } | { ok: false; error: string } => {
+      const title = sanitizeTaskTitle(rawTitle);
+      if (!title) {
+        return { ok: false, error: 'Enter a daily goal first.' };
+      }
+      const goal: DailyGoalItem = {
+        id: generateSafeId('goal'),
+        title,
+        completed: false,
+        dateKey: formatDateKey(new Date()),
+        createdAtMs: Date.now(),
+      };
+      setDailyGoals((prev) => [goal, ...prev]);
+      return { ok: true, goal };
+    },
+    []
+  );
+
+  const toggleDailyGoal = useCallback((goalId: string) => {
+    setDailyGoals((prev) =>
+      prev.map((g) => (g.id === goalId ? { ...g, completed: !g.completed } : g))
+    );
+  }, []);
+
+  const deleteDailyGoal = useCallback((goalId: string) => {
+    setDailyGoals((prev) => prev.filter((g) => g.id !== goalId));
+  }, []);
+
   const hasLocalDataToImport = Boolean(user && cloudReady && sessions.length === 0);
 
   return {
     user,
     authReady,
     syncing,
+    googleAccessToken,
     preferences,
     tags,
     sessions,
+    dailyGoals,
     hasLocalDataToImport,
     authError,
     signIn,
     signOutUser,
+    clearGoogleAccessToken,
     importLocalToCloud,
     addSession,
     updateSessionMeta,
@@ -623,5 +745,8 @@ export function useFocusStore(): FocusStore {
     updateTag,
     deleteTag,
     updateDailyGoal,
+    addDailyGoal,
+    toggleDailyGoal,
+    deleteDailyGoal,
   };
 }

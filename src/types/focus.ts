@@ -93,3 +93,39 @@ export interface SessionDraftInput {
   dateKey: string;
   startedAtMs: number;
 }
+
+export type ThemeMode = 'dark' | 'light';
+
+export type TimerPhase = 'focus' | 'rest';
+
+export interface PomodoroPreset {
+  id: string;
+  label: string;
+  focusMinutes: number;
+  restMinutes: number;
+}
+
+export interface DailyGoalItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  dateKey: string;
+  createdAtMs: number;
+}
+
+export interface GoogleTaskList {
+  id: string;
+  title: string;
+  updated?: string;
+}
+
+export interface GoogleTaskItem {
+  id: string;
+  title: string;
+  notes?: string;
+  status: 'needsAction' | 'completed';
+  due?: string;
+  updated?: string;
+  listId: string;
+}
+

@@ -1,7 +1,24 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Pause, PictureInPicture2, Play, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Coffee,
+  Orbit,
+  Pause,
+  PictureInPicture2,
+  Play,
+  Plus,
+  Radio,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
 import type { FocusTimerController } from '../hooks/useFocusTimer';
-import type { FocusSession, FocusTag, SessionDraftInput } from '../types/focus';
+import { POMODORO_PRESETS } from '../hooks/useFocusTimer';
+import type { GoogleTasksState } from '../hooks/useGoogleTasks';
+import type { DailyGoalItem, FocusSession, FocusTag, SessionDraftInput } from '../types/focus';
 import {
   CELESTIAL_CATALOG,
   determineCelestialType,
@@ -13,16 +30,23 @@ import {
   MAX_TASK_TITLE_LENGTH,
   sanitizeTagName,
 } from '../utils/focusEngine';
-import { CelestialSwatch, SkyIllustration } from './SkyIllustration';
+import { CosmosCanvas, type CosmosCanvasHandle } from './CosmosCanvas';
+import { DailyGoalsPanel } from './DailyGoalsPanel';
+import { GoogleTasksPanel } from './GoogleTasksPanel';
+import { CelestialSwatch } from './SkyIllustration';
 
-const PRESET_MINUTES = [15, 25, 45, 60, 90] as const;
+const QUICK_LOG_PRESETS = [15, 25, 45, 50, 60, 90] as const;
 
 interface FocusViewProps {
   sessions: FocusSession[];
   tags: FocusTag[];
+  dailyGoals: DailyGoalItem[];
   dailyGoalMinutes: number;
   currentStreak: number;
   timer: FocusTimerController;
+  googleAccessToken: string | null;
+  googleTasks: GoogleTasksState;
+  onConnectGoogle: () => Promise<void>;
   onLogSession: (
     draft: SessionDraftInput
   ) => Promise<{ ok: true; session: FocusSession } | { ok: false; error: string }>;
@@ -31,34 +55,50 @@ interface FocusViewProps {
   ) => Promise<{ ok: true; tag: FocusTag } | { ok: false; error: string }>;
   onDeleteSession: (sessionId: string) => Promise<void>;
   onUpdateDailyGoal: (minutes: number) => Promise<void>;
+  onAddDailyGoal: (title: string) => { ok: true; goal: DailyGoalItem } | { ok: false; error: string };
+  onToggleDailyGoal: (goalId: string) => void;
+  onDeleteDailyGoal: (goalId: string) => void;
   onNotify: (message: string) => void;
 }
 
 export const FocusView: React.FC<FocusViewProps> = ({
   sessions,
   tags,
+  dailyGoals,
   dailyGoalMinutes,
   currentStreak,
   timer,
+  googleAccessToken,
+  googleTasks,
+  onConnectGoogle,
   onLogSession,
   onAddTag,
   onDeleteSession,
   onUpdateDailyGoal,
+  onAddDailyGoal,
+  onToggleDailyGoal,
+  onDeleteDailyGoal,
   onNotify,
 }) => {
   const todayKey = formatDateKey(new Date());
+  const skyRef = useRef<CosmosCanvasHandle | null>(null);
+  const taskInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [mode, setMode] = useState<'timer' | 'quicklog'>('timer');
+  // Interactive physics toggles
+  const [gravityEnabled, setGravityEnabled] = useState(true);
+  const [showTrails, setShowTrails] = useState(true);
+
+  // Selected celestial body in the sky
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+
+  // Inline new tag & quick log drawer
+  const [showTagEditor, setShowTagEditor] = useState(false);
   const [newTagInput, setNewTagInput] = useState('');
-
-  // Quick log fields
-  const [quickMinutes, setQuickMinutes] = useState<number>(30);
+  const [showQuickLog, setShowQuickLog] = useState(false);
+  const [quickMinutes, setQuickMinutes] = useState<number>(50);
   const [quickDateKey, setQuickDateKey] = useState<string>(todayKey);
-
-  // Cairn inspector & daily goal editor
-  const [selectedStoneId, setSelectedStoneId] = useState<string | null>(null);
-  const [editingGoal, setEditingGoal] = useState(false);
-  const [goalInput, setGoalInput] = useState(String(dailyGoalMinutes));
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickError, setQuickError] = useState<string | null>(null);
 
   const todaySessions = useMemo(
     () => sessions.filter((s) => s.dateKey === todayKey),
@@ -73,19 +113,23 @@ export const FocusView: React.FC<FocusViewProps> = ({
     [todaySessions]
   );
 
-  const todayStoneCount = useMemo(
+  const todayObjectCount = useMemo(
     () => todaySessions.filter((s) => s.status === 'completed').length,
     [todaySessions]
   );
 
-  const goalPercent = Math.min(
-    100,
-    Math.round((todayCompletedMinutes / Math.max(15, dailyGoalMinutes)) * 100)
+  const todayGoals = useMemo(
+    () => dailyGoals.filter((g) => g.dateKey === todayKey),
+    [dailyGoals, todayKey]
+  );
+  const completedTodayGoals = useMemo(
+    () => todayGoals.filter((g) => g.completed).length,
+    [todayGoals]
   );
 
-  const selectedStone = useMemo(
-    () => todaySessions.find((s) => s.id === selectedStoneId) || todaySessions[0] || null,
-    [todaySessions, selectedStoneId]
+  const selectedSession = useMemo(
+    () => todaySessions.find((s) => s.id === selectedSessionId) || null,
+    [todaySessions, selectedSessionId]
   );
 
   const tagColorLookup = useMemo(() => {
@@ -94,10 +138,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
     return map;
   }, [tags]);
 
-  // Sync inspector highlight when a session finishes from either the main view or floating window
   useEffect(() => {
     if (timer.lastLoggedSessionId) {
-      setSelectedStoneId(timer.lastLoggedSessionId);
+      setSelectedSessionId(timer.lastLoggedSessionId);
     }
   }, [timer.lastLoggedSessionId]);
 
@@ -120,9 +163,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
 
   const handleQuickLogSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    timer.setFormError(null);
+    setQuickError(null);
     const result = await onLogSession({
-      taskTitle: timer.taskTitle,
+      taskTitle: quickTitle || timer.taskTitle,
       tags: timer.selectedTags,
       durationMinutes: quickMinutes,
       targetMinutes: quickMinutes,
@@ -131,288 +174,447 @@ export const FocusView: React.FC<FocusViewProps> = ({
       startedAtMs: Date.now(),
     });
     if (result.ok) {
-      timer.setTaskTitle('');
+      setQuickTitle('');
+      setShowQuickLog(false);
       if (quickDateKey === todayKey) {
-        setSelectedStoneId(result.session.id);
+        setSelectedSessionId(result.session.id);
       }
       const skyName = CELESTIAL_CATALOG[result.session.celestialType].name;
       onNotify(`Logged ${formatMinutes(result.session.durationMinutes)} · Added ${skyName}`);
     } else {
-      timer.setFormError(result.error);
+      setQuickError(result.error);
     }
   };
 
-  const handleSaveGoal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsed = Number(goalInput);
-    if (Number.isFinite(parsed)) {
-      await onUpdateDailyGoal(parsed);
+  const handleLoadTaskIntoTimer = (title: string) => {
+    if (timer.phase === 'rest' && timer.timerState !== 'running') {
+      timer.switchPhase('focus');
     }
-    setEditingGoal(false);
+    timer.setTaskTitle(title);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(() => {
+      taskInputRef.current?.focus();
+    }, 260);
+    onNotify(`Loaded "${title.slice(0, 36)}" into focus timer`);
   };
 
-  const progressRatio = timer.progressRatio;
-  const projectedCelestialType =
-    mode === 'timer'
-      ? timer.projectedCelestialType
-      : determineCelestialType(quickMinutes, 'completed');
-  const projectedCelestial = CELESTIAL_CATALOG[projectedCelestialType];
+  const isRest = timer.phase === 'rest';
   const isFloating = timer.floatMode !== 'closed';
+  const projectedCelestial = CELESTIAL_CATALOG[timer.projectedCelestialType];
+  const quickCelestialType = determineCelestialType(quickMinutes, 'completed');
 
-  // Progress arc geometry
-  const ringRadius = 78;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference * (1 - progressRatio);
+  const miniRingR = 20;
+  const miniRingCirc = 2 * Math.PI * miniRingR;
+  const miniRingOffset = miniRingCirc * (1 - timer.progressRatio);
 
   return (
-    <div className="space-y-8">
-      {/* Main 2-column balanced focal stage */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left Column: Focus Timer / Quick Log Controls */}
-        <section
-          aria-label="Focus session controls"
-          className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 sm:p-8 flex flex-col justify-between gap-6"
-        >
-          <div className="space-y-6">
-            {/* Mode switch + projected stone metadata */}
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div
-                role="tablist"
-                aria-label="Session entry mode"
-                className="inline-flex items-center p-1 bg-slate-100 rounded-lg"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'timer'}
-                  onClick={() => {
-                    setMode('timer');
-                    timer.setFormError(null);
-                  }}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    mode === 'timer'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Focus Timer
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'quicklog'}
-                  onClick={() => {
-                    if (timer.timerState === 'running') return;
-                    setMode('quicklog');
-                    timer.setFormError(null);
-                  }}
-                  disabled={timer.timerState === 'running'}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                    mode === 'quicklog'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Log Past Task
-                </button>
-              </div>
+    <div className="space-y-8 pb-12">
+      {/* FULL-PAGE MONUMENTAL COSMIC PHYSICS SKY STAGE */}
+      <section
+        aria-label="Interactive cosmic observatory sky"
+        className="relative w-full min-h-[730px] sm:min-h-[580px] h-[calc(100vh-4rem)] max-h-[840px] bg-[#050914] border-b border-slate-800/80 overflow-hidden"
+      >
+        {/* Live 2D Newtonian Physics Cosmos Canvas */}
+        <CosmosCanvas
+          ref={skyRef}
+          sessions={todaySessions}
+          selectedSessionId={selectedSessionId}
+          onSelectSession={(s) => setSelectedSessionId(s ? s.id : null)}
+          gravityEnabled={gravityEnabled}
+          showTrails={showTrails}
+          phase={timer.phase}
+          activePreview={
+            timer.timerState !== 'idle'
+              ? {
+                  celestialType: timer.projectedCelestialType,
+                  progress: timer.progressRatio,
+                  isRunning: timer.timerState === 'running',
+                }
+              : null
+          }
+        />
 
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-2 text-xs text-slate-600">
-                  <CelestialSwatch type={projectedCelestialType} size={22} />
-                  <span>Earns {projectedCelestial.name}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void timer.toggleFloatWindow()}
-                  aria-pressed={isFloating}
-                  title="Pop out a floating mini timer window on desktop"
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                    isFloating
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                  }`}
-                >
-                  <PictureInPicture2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isFloating ? 'Floating' : 'Float window'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Task Title Input */}
-            <div className="space-y-2">
-              <label
-                htmlFor="focus-task-title"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Current task
-              </label>
-              <input
-                id="focus-task-title"
-                type="text"
-                maxLength={MAX_TASK_TITLE_LENGTH}
-                value={timer.taskTitle}
-                onChange={(e) => {
-                  timer.setTaskTitle(e.target.value);
-                }}
-                placeholder="What are you focusing on?"
-                className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 transition-colors"
-              />
-            </div>
-
-            {/* Multi-Tag Picker + Inline Tag Creation */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-slate-700">
-                  Tags{' '}
-                  <span className="text-xs font-normal text-slate-400">
-                    ({timer.selectedTags.length}/{MAX_TAGS_PER_SESSION})
-                  </span>
+        {/* Top-Left Minimal Observatory Telemetry Strip */}
+        <div className="pointer-events-none absolute top-4 left-4 right-4 sm:right-auto z-10 flex flex-col gap-2 max-w-md">
+          <div className="pointer-events-auto inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 rounded-xl bg-slate-950/65 backdrop-blur-md border border-slate-700/50 text-xs text-slate-200">
+            <span className="font-display font-semibold text-white">Today&apos;s Sky</span>
+            <span aria-hidden="true" className="text-slate-600">
+              ·
+            </span>
+            <span className="font-mono tabular-nums text-teal-300 font-medium">
+              {formatMinutes(todayCompletedMinutes)} / {formatMinutes(dailyGoalMinutes)}
+            </span>
+            <span aria-hidden="true" className="text-slate-600">
+              ·
+            </span>
+            <span className="font-mono tabular-nums text-slate-300">
+              {todayObjectCount} {todayObjectCount === 1 ? 'body' : 'bodies'}
+            </span>
+            <span aria-hidden="true" className="text-slate-600">
+              ·
+            </span>
+            <span className="font-mono tabular-nums text-slate-300">{currentStreak}d streak</span>
+            {todayGoals.length > 0 && (
+              <>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
                 </span>
-                <span className="text-xs text-slate-400">Select or add custom tags</span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {tags.map((tag) => {
-                  const active = timer.selectedTags.some(
-                    (t) => t.toLowerCase() === tag.name.toLowerCase()
-                  );
-                  return (
-                    <button
-                      key={tag.id}
-                      type="button"
-                      onClick={() => timer.toggleTag(tag.name)}
-                      aria-pressed={active}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: active ? '#5EEAD4' : tag.color }}
-                        aria-hidden="true"
-                      />
-                      <span>{tag.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="text"
-                  aria-label="New tag name"
-                  value={newTagInput}
-                  onChange={(e) => setNewTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleCreateInlineTag();
-                    }
-                  }}
-                  maxLength={32}
-                  placeholder="Create a new tag..."
-                  className="flex-1 min-w-0 px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-900 transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleCreateInlineTag()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Add tag</span>
-                </button>
-              </div>
-            </div>
-
-            {timer.formError && (
-              <p role="alert" className="text-xs font-medium text-red-600">
-                {timer.formError}
-              </p>
+                <span className="font-mono tabular-nums text-amber-300">
+                  {completedTodayGoals}/{todayGoals.length} goals
+                </span>
+              </>
             )}
           </div>
 
-          {/* Mode Body: Live Timer OR Quick Log Form */}
-          {mode === 'timer' ? (
-            <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-6">
-              {/* Circular minimalist dial + tabular clock */}
-              <div className="flex flex-col sm:flex-row items-center gap-5 sm:gap-6 w-full sm:w-auto">
-                <div className="relative w-40 h-40 sm:w-44 sm:h-44 flex items-center justify-center shrink-0">
-                  <svg className="w-full h-full -rotate-90" viewBox="0 0 176 176" aria-hidden="true">
-                    <circle
-                      cx="88"
-                      cy="88"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="#F1F5F9"
-                      strokeWidth="5"
-                    />
-                    <circle
-                      cx="88"
-                      cy="88"
-                      r={ringRadius}
-                      fill="none"
-                      stroke={timer.timerState === 'running' ? '#0D9488' : '#0F172A'}
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                      strokeDasharray={ringCircumference}
-                      strokeDashoffset={ringOffset}
-                      className="transition-[stroke-dashoffset] duration-300"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span
-                      data-testid="timer-display"
-                      className="font-mono tabular-nums text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900"
-                    >
-                      {formatClock(timer.remainingSeconds)}
-                    </span>
-                    <span className="text-xs text-slate-500 mt-1">
-                      {timer.timerState === 'idle'
-                        ? `${timer.targetMinutes} min block`
-                        : timer.timerState === 'running'
-                        ? 'Focusing'
-                        : 'Paused'}
-                    </span>
-                  </div>
+          {selectedSession ? (
+            <div className="pointer-events-auto inline-flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-slate-950/75 backdrop-blur-md border border-teal-500/35 text-xs text-slate-200 max-w-sm">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CelestialSwatch type={selectedSession.celestialType} size={22} />
+                <div className="min-w-0">
+                  <p className="font-medium text-white truncate">{selectedSession.taskTitle}</p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {CELESTIAL_CATALOG[selectedSession.celestialType].name} ·{' '}
+                    {selectedSession.tags.join(' · ')}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono tabular-nums font-medium text-teal-300">
+                  {formatMinutes(selectedSession.durationMinutes)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear selected object"
+                  onClick={() => setSelectedSessionId(null)}
+                  className="p-0.5 text-slate-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="hidden sm:block text-[11px] text-slate-400/90 px-1">
+              Drag &amp; fling any star, sun, Jupiter, or wormhole to slingshot it through gravity
+            </p>
+          )}
+        </div>
+
+        {/* Top-Right Physics & Float Controls */}
+        <div className="absolute top-4 right-4 z-10 hidden sm:flex items-center gap-1.5 p-1 rounded-xl bg-slate-950/65 backdrop-blur-md border border-slate-700/50">
+          <button
+            type="button"
+            onClick={() => setGravityEnabled((g) => !g)}
+            aria-pressed={gravityEnabled}
+            title="Toggle Newtonian gravitational attraction between celestial objects"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              gravityEnabled
+                ? 'bg-teal-500/20 text-teal-200 border border-teal-400/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+            }`}
+          >
+            <Orbit className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Gravity</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTrails((t) => !t)}
+            aria-pressed={showTrails}
+            title="Toggle glowing orbital trajectory trails"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              showTrails
+                ? 'bg-slate-800 text-white'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Trails</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => skyRef.current?.launchComet()}
+            title="Launch a passing comet across your gravitational field"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Zap className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
+            <span>Comet</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => skyRef.current?.triggerPulse()}
+            title="Emit a gravitational pulse wave"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Radio className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+            <span>Pulse</span>
+          </button>
+
+          <div className="w-px h-4 bg-slate-700/70 mx-0.5" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => void timer.toggleFloatWindow()}
+            aria-pressed={isFloating}
+            title="Pop out a floating mini timer window on desktop"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              isFloating
+                ? 'bg-white text-slate-950'
+                : 'text-slate-200 hover:text-white hover:bg-slate-800/70'
+            }`}
+          >
+            <PictureInPicture2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{isFloating ? 'Floating' : 'Float window'}</span>
+          </button>
+        </div>
+
+        {/* Bottom-Center Floating Pomodoro Focus / Rest Command Bar */}
+        <div className="absolute bottom-4 left-0 right-0 z-10 px-3 sm:px-6">
+          <div
+            aria-label="Focus session controls"
+            className={`max-w-4xl mx-auto rounded-2xl backdrop-blur-md border shadow-2xl p-3.5 sm:p-4 space-y-3 transition-colors ${
+              isRest
+                ? 'bg-[#120E28]/82 border-violet-500/40'
+                : 'bg-slate-950/78 border-slate-700/60'
+            }`}
+          >
+            {/* Row 1: Focus/Rest Switch + 50/10 Pomodoro Presets + Projected Celestial */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-start">
+                {/* Focus / Rest Phase Toggle */}
+                <div
+                  role="tablist"
+                  aria-label="Timer phase"
+                  className="inline-flex items-center p-0.5 rounded-lg bg-slate-900/90 border border-slate-800"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!isRest}
+                    disabled={timer.timerState === 'running'}
+                    onClick={() => timer.switchPhase('focus')}
+                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      !isRest
+                        ? 'bg-teal-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Focus
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isRest}
+                    disabled={timer.timerState === 'running'}
+                    onClick={() => timer.switchPhase('rest')}
+                    className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      isRest
+                        ? 'bg-violet-400 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Coffee className="w-3 h-3" aria-hidden="true" />
+                    <span>Rest</span>
+                  </button>
                 </div>
 
-                {/* Preset duration buttons */}
-                <div className="space-y-2.5 w-full sm:w-auto text-center sm:text-left">
-                  <span className="block text-xs font-medium text-slate-500">Duration</span>
-                  <div className="flex flex-wrap justify-center sm:justify-start sm:grid sm:grid-cols-3 gap-1.5">
-                    {PRESET_MINUTES.map((mins) => (
+                {/* Mobile quick physics & float triggers on same row */}
+                <div className="flex sm:hidden items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => skyRef.current?.launchComet()}
+                    aria-label="Launch passing comet"
+                    className="p-1.5 rounded-lg bg-slate-800/90 text-teal-300"
+                  >
+                    <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => skyRef.current?.triggerPulse()}
+                    aria-label="Trigger gravity pulse"
+                    className="p-1.5 rounded-lg bg-slate-800/90 text-sky-300"
+                  >
+                    <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void timer.toggleFloatWindow()}
+                    aria-label="Float timer window"
+                    className="p-1.5 rounded-lg bg-slate-800/90 text-slate-200"
+                  >
+                    <PictureInPicture2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Pomodoro Focus/Rest Presets */}
+                <div
+                  role="group"
+                  aria-label="Pomodoro presets"
+                  className="flex flex-wrap items-center gap-1 w-full sm:w-auto"
+                >
+                  {POMODORO_PRESETS.map((preset) => {
+                    const active =
+                      timer.targetMinutes === preset.focusMinutes &&
+                      timer.restMinutes === preset.restMinutes;
+                    return (
                       <button
-                        key={mins}
+                        key={preset.id}
                         type="button"
                         disabled={timer.timerState !== 'idle'}
-                        onClick={() => timer.selectPreset(mins)}
-                        className={`min-w-[50px] px-3 py-1.5 text-xs font-mono tabular-nums font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                          timer.targetMinutes === mins
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        onClick={() => timer.selectPreset(preset.focusMinutes, preset.restMinutes)}
+                        className={`px-2 py-1 sm:px-2.5 text-xs font-mono tabular-nums font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 ${
+                          active
+                            ? isRest
+                              ? 'bg-violet-400/20 text-violet-200 border-violet-400/50'
+                              : 'bg-white text-slate-950 border-white'
+                            : 'bg-slate-900/70 text-slate-300 border-slate-800 hover:border-slate-600 hover:text-white'
                         }`}
                       >
-                        {mins}m
+                        {preset.label}
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Primary Timer Actions */}
-              <div className="flex flex-col gap-2.5 w-full sm:w-44 shrink-0">
-                {timer.timerState === 'idle' && (
-                  <button
-                    type="button"
-                    onClick={timer.startTimer}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 transition-colors whitespace-nowrap"
+              {/* Right metadata: Auto-rest + Projected celestial */}
+              <div className="hidden sm:flex items-center gap-3 text-xs text-slate-300">
+                <label className="hidden md:inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] text-slate-400 hover:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={timer.autoStartRest}
+                    onChange={(e) => timer.setAutoStartRest(e.target.checked)}
+                    className="rounded border-slate-600 bg-slate-900 accent-teal-500"
+                  />
+                  <span>Auto {timer.restMinutes}m rest</span>
+                </label>
+
+                {!isRest ? (
+                  <div className="inline-flex items-center gap-1.5 text-slate-300">
+                    <CelestialSwatch type={timer.projectedCelestialType} size={20} />
+                    <span className="whitespace-nowrap">Earns {projectedCelestial.name}</span>
+                  </div>
+                ) : (
+                  <span className="text-violet-300 font-medium whitespace-nowrap">
+                    {timer.restMinutes}m Pomodoro Rest
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Row 2: Live Wall-Clock Countdown + Task Input + Primary Actions */}
+            <div className="flex flex-col md:flex-row md:items-center gap-3">
+              {/* Countdown dial + clock */}
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
+                  <svg className="w-full h-full -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r={miniRingR}
+                      fill="none"
+                      stroke="#1E293B"
+                      strokeWidth="3.2"
+                    />
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r={miniRingR}
+                      fill="none"
+                      stroke={
+                        isRest
+                          ? '#A78BFA'
+                          : timer.timerState === 'running'
+                          ? '#2DD4BF'
+                          : '#64748B'
+                      }
+                      strokeWidth="3.2"
+                      strokeLinecap="round"
+                      strokeDasharray={miniRingCirc}
+                      strokeDashoffset={miniRingOffset}
+                      className="transition-[stroke-dashoffset] duration-300"
+                    />
+                  </svg>
+                  <span className="absolute font-mono text-[10px] text-slate-400">
+                    {Math.round(timer.progressRatio * 100)}%
+                  </span>
+                </div>
+
+                <div>
+                  <span
+                    data-testid="timer-display"
+                    className="block font-mono tabular-nums text-3xl font-semibold tracking-tight text-white leading-none"
                   >
-                    <Play className="w-4 h-4" aria-hidden="true" />
-                    <span>Start focus</span>
-                  </button>
+                    {formatClock(timer.remainingSeconds)}
+                  </span>
+                  <span className="block text-[11px] text-slate-400 mt-1">
+                    {isRest
+                      ? timer.timerState === 'running'
+                        ? 'Resting · step away & breathe'
+                        : `${timer.restMinutes}m break`
+                      : timer.timerState === 'running'
+                      ? 'Focusing'
+                      : timer.timerState === 'paused'
+                      ? 'Paused'
+                      : `${timer.targetMinutes}m focus / ${timer.restMinutes}m rest`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Task Input (or serene rest message) */}
+              <div className="flex-1 min-w-0">
+                {!isRest ? (
+                  <div className="space-y-1.5">
+                    <label htmlFor="focus-task-title" className="sr-only">
+                      Current task
+                    </label>
+                    <input
+                      ref={taskInputRef}
+                      id="focus-task-title"
+                      type="text"
+                      maxLength={MAX_TASK_TITLE_LENGTH}
+                      value={timer.taskTitle}
+                      onChange={(e) => timer.setTaskTitle(e.target.value)}
+                      placeholder="What are you focusing on?"
+                      className="w-full px-3.5 py-2.5 text-sm text-white bg-slate-900/90 border border-slate-700/80 rounded-xl placeholder:text-slate-400 focus:outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-400/20 transition-colors"
+                    />
+                  </div>
+                ) : (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-violet-950/50 border border-violet-700/40 text-xs text-violet-200 flex items-center justify-between gap-3">
+                    <span>Rest your eyes, stretch, and hydrate before your next focus orbit.</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Primary Timer Action Buttons */}
+              <div className="flex items-center gap-2 shrink-0">
+                {timer.timerState === 'idle' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={timer.startTimer}
+                      className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl transition-colors whitespace-nowrap shrink-0 ${
+                        isRest
+                          ? 'bg-violet-400 text-slate-950 hover:bg-violet-300'
+                          : 'bg-white text-slate-950 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Play className="w-4 h-4" aria-hidden="true" />
+                      <span>{isRest ? 'Start rest' : 'Start focus'}</span>
+                    </button>
+                    {!isRest && (
+                      <button
+                        type="button"
+                        onClick={() => timer.startRestNow()}
+                        title={`Start a ${timer.restMinutes}m rest session right now`}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium text-violet-200 bg-violet-950/60 border border-violet-700/50 rounded-xl hover:bg-violet-900/70 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Coffee className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{timer.restMinutes}m rest</span>
+                      </button>
+                    )}
+                  </>
                 )}
 
                 {timer.timerState === 'running' && (
@@ -420,27 +622,41 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     <button
                       type="button"
                       onClick={timer.pauseTimer}
-                      className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-950 bg-white rounded-xl hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
                     >
                       <Pause className="w-4 h-4" aria-hidden="true" />
                       <span>Pause</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void timer.finishActiveSession('completed')}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg hover:bg-teal-100 transition-colors whitespace-nowrap"
-                    >
-                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Finish &amp; illuminate</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void timer.finishActiveSession('abandoned')}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-500 hover:text-red-600 transition-colors whitespace-nowrap"
-                    >
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Abandon</span>
-                    </button>
+                    {isRest ? (
+                      <button
+                        type="button"
+                        onClick={timer.skipRest}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-violet-200 bg-violet-950/70 border border-violet-700/60 rounded-xl hover:bg-violet-900/80 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Skip rest</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void timer.finishActiveSession('completed')}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-teal-200 bg-teal-950/80 border border-teal-700/70 rounded-xl hover:bg-teal-900/80 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Finish &amp; illuminate</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void timer.finishActiveSession('abandoned')}
+                          aria-label="Abandon session"
+                          title="Abandon session"
+                          className="p-2.5 text-slate-400 hover:text-red-400 rounded-xl hover:bg-slate-800/70 transition-colors shrink-0"
+                        >
+                          <X className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
 
@@ -449,43 +665,212 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     <button
                       type="button"
                       onClick={timer.resumeTimer}
-                      className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-medium text-slate-950 bg-white rounded-xl hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
                     >
                       <Play className="w-4 h-4" aria-hidden="true" />
                       <span>Resume</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void timer.finishActiveSession('completed')}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg hover:bg-teal-100 transition-colors whitespace-nowrap"
-                    >
-                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Finish &amp; illuminate</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={timer.resetTimer}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Reset</span>
-                    </button>
+                    {isRest ? (
+                      <button
+                        type="button"
+                        onClick={timer.skipRest}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-violet-200 bg-violet-950/70 border border-violet-700/60 rounded-xl hover:bg-violet-900/80 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Skip rest</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void timer.finishActiveSession('completed')}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-teal-200 bg-teal-950/80 border border-teal-700/70 rounded-xl hover:bg-teal-900/80 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Finish</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={timer.resetTimer}
+                          aria-label="Reset timer"
+                          title="Reset timer"
+                          className="p-2.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800/70 transition-colors shrink-0"
+                        >
+                          <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>
             </div>
-          ) : (
+
+            {/* Row 3: Compact Tag Picker + Inline Add Tag (hidden during Rest) */}
+            {!isRest && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {tags.map((tag) => {
+                    const active = timer.selectedTags.some(
+                      (t) => t.toLowerCase() === tag.name.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => timer.toggleTag(tag.name)}
+                        aria-pressed={active}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-teal-500/20 text-teal-200 border-teal-400/50'
+                            : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200 hover:border-slate-700'
+                        }`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: active ? '#5EEAD4' : tag.color }}
+                          aria-hidden="true"
+                        />
+                        <span>{tag.name}</span>
+                      </button>
+                    );
+                  })}
+
+                  {showTagEditor ? (
+                    <div className="inline-flex items-center gap-1">
+                      <input
+                        type="text"
+                        aria-label="New tag name"
+                        value={newTagInput}
+                        onChange={(e) => setNewTagInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleCreateInlineTag();
+                          } else if (e.key === 'Escape') {
+                            setShowTagEditor(false);
+                          }
+                        }}
+                        maxLength={32}
+                        placeholder="Tag name..."
+                        className="w-28 px-2 py-1 text-xs text-white bg-slate-900 border border-slate-700 rounded-md focus:outline-none focus:border-teal-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleCreateInlineTag()}
+                        className="px-2 py-1 text-xs font-medium text-slate-950 bg-teal-400 rounded-md hover:bg-teal-300"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowTagEditor(true)}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-xs text-slate-400 hover:text-white rounded-md border border-dashed border-slate-700 hover:border-slate-500 transition-colors whitespace-nowrap"
+                    >
+                      <Plus className="w-3 h-3" aria-hidden="true" />
+                      <span>New tag</span>
+                    </button>
+                  )}
+                </div>
+
+                {timer.formError && (
+                  <p role="alert" className="text-xs font-medium text-red-400">
+                    {timer.formError}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* BELOW-THE-SKY WORKSPACE DECK */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
+        {/* 2-Column Productivity Deck: My Daily Goals + Live Google Tasks */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          <div className="lg:col-span-6 flex flex-col [&>section]:flex-1">
+            <DailyGoalsPanel
+              dailyGoals={dailyGoals}
+              todayCompletedMinutes={todayCompletedMinutes}
+              dailyGoalMinutes={dailyGoalMinutes}
+              onUpdateDailyGoalMinutes={onUpdateDailyGoal}
+              onAddDailyGoal={onAddDailyGoal}
+              onToggleDailyGoal={onToggleDailyGoal}
+              onDeleteDailyGoal={onDeleteDailyGoal}
+              onPickGoalForFocus={handleLoadTaskIntoTimer}
+            />
+          </div>
+
+          <div className="lg:col-span-6 flex flex-col [&>section]:flex-1">
+            <GoogleTasksPanel
+              accessToken={googleAccessToken}
+              tasksState={googleTasks}
+              onConnectGoogle={onConnectGoogle}
+              onPickTaskForFocus={handleLoadTaskIntoTimer}
+            />
+          </div>
+        </div>
+
+        {/* Today's Log + Quick Past Task Logger */}
+        <section
+          aria-label="Today's sessions"
+          className="bg-white dark:bg-[#0E1629] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+        >
+          <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-3">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Today&apos;s Log
+              </h2>
+              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                {todaySessions.length} {todaySessions.length === 1 ? 'entry' : 'entries'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickLog((v) => !v);
+                setQuickError(null);
+              }}
+              aria-expanded={showQuickLog}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{showQuickLog ? 'Close past task form' : 'Log past task'}</span>
+            </button>
+          </div>
+
+          {/* Expandable Log Past Task Form */}
+          {showQuickLog && (
             <form
               onSubmit={(e) => void handleQuickLogSubmit(e)}
-              className="pt-4 border-t border-slate-100 space-y-4"
+              className="px-6 py-4 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 space-y-3"
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-6 space-y-1">
+                  <label
+                    htmlFor="quick-task-title"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                  >
+                    Task name
+                  </label>
+                  <input
+                    id="quick-task-title"
+                    type="text"
+                    maxLength={MAX_TASK_TITLE_LENGTH}
+                    value={quickTitle}
+                    onChange={(e) => setQuickTitle(e.target.value)}
+                    placeholder="What did you complete earlier?"
+                    className="w-full px-3 py-2 text-sm text-slate-900 dark:text-white bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div className="sm:col-span-3 space-y-1">
                   <label
                     htmlFor="quick-duration"
-                    className="block text-xs font-medium text-slate-600"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-400"
                   >
-                    Minutes focused
+                    Minutes
                   </label>
                   <input
                     id="quick-duration"
@@ -494,13 +879,13 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     max={480}
                     value={quickMinutes}
                     onChange={(e) => setQuickMinutes(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-teal-500"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="sm:col-span-3 space-y-1">
                   <label
                     htmlFor="quick-date"
-                    className="block text-xs font-medium text-slate-600"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-400"
                   >
                     Date
                   </label>
@@ -510,246 +895,146 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     max={todayKey}
                     value={quickDateKey}
                     onChange={(e) => setQuickDateKey(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-900"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-white bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-teal-500"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-4 pt-1">
-                <div className="flex items-center gap-1.5">
-                  {PRESET_MINUTES.map((mins) => (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {QUICK_LOG_PRESETS.map((mins) => (
                     <button
                       key={mins}
                       type="button"
                       onClick={() => setQuickMinutes(mins)}
                       className={`px-2.5 py-1 text-xs font-mono tabular-nums rounded-md border transition-colors ${
                         quickMinutes === mins
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          ? 'bg-slate-900 dark:bg-teal-500 text-white dark:text-slate-950 border-slate-900 dark:border-teal-500'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       {mins}m
                     </button>
                   ))}
+                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 ml-2">
+                    <CelestialSwatch type={quickCelestialType} size={18} />
+                    <span>{CELESTIAL_CATALOG[quickCelestialType].name}</span>
+                  </span>
                 </div>
+
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-lg hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors whitespace-nowrap"
                 >
-                  <Check className="w-4 h-4" aria-hidden="true" />
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Log &amp; add to sky</span>
                 </button>
               </div>
+              {quickError && (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                  {quickError}
+                </p>
+              )}
             </form>
           )}
-        </section>
 
-        {/* Right Column: Live Today's Sky Stage */}
-        <section
-          aria-label="Today's night sky"
-          className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 sm:p-8 flex flex-col justify-between gap-5"
-        >
-          <div className="flex items-baseline justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">Today&apos;s Sky</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {todayStoneCount} {todayStoneCount === 1 ? 'object' : 'objects'} illuminated
-                <span aria-hidden="true"> · </span>
-                {currentStreak}d streak
+          {todaySessions.length === 0 ? (
+            <div className="px-6 py-10 text-center space-y-2">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                No sessions logged today yet
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Start a focus block in the sky above or log a completed task to populate your cosmos.
               </p>
             </div>
-            <div className="text-right">
-              <span className="font-mono tabular-nums text-lg font-semibold text-slate-900">
-                {formatMinutes(todayCompletedMinutes)}
-              </span>
-              {!editingGoal ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGoalInput(String(dailyGoalMinutes));
-                    setEditingGoal(true);
-                  }}
-                  className="block ml-auto text-xs text-slate-500 hover:text-slate-900 transition-colors"
-                >
-                  of {formatMinutes(dailyGoalMinutes)} goal
-                </button>
-              ) : (
-                <form
-                  onSubmit={(e) => void handleSaveGoal(e)}
-                  className="flex items-center justify-end gap-1.5 mt-1"
-                >
-                  <input
-                    type="number"
-                    aria-label="Daily focus goal in minutes"
-                    min={15}
-                    max={720}
-                    value={goalInput}
-                    onChange={(e) => setGoalInput(e.target.value)}
-                    className="w-16 px-2 py-0.5 text-xs font-mono tabular-nums border border-slate-300 rounded"
-                  />
-                  <button
-                    type="submit"
-                    className="px-2 py-0.5 text-xs font-medium text-white bg-slate-900 rounded"
-                  >
-                    Save
-                  </button>
-                </form>
-              )}
-            </div>
-          </div>
-
-          {/* Slim Daily Goal Progress Track */}
-          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-teal-600 rounded-full transition-all duration-300"
-              style={{ width: `${goalPercent}%` }}
-            />
-          </div>
-
-          {/* Interactive Observatory Sky Canvas */}
-          <div className="flex-1 min-h-[240px] flex items-center justify-center rounded-lg overflow-hidden border border-slate-200/80">
-            <SkyIllustration
-              sessions={todaySessions}
-              selectedSessionId={selectedStone?.id || null}
-              onSelectSession={(s) => setSelectedStoneId(s.id)}
-              activePreview={
-                timer.timerState !== 'idle'
-                  ? {
-                      celestialType: projectedCelestialType,
-                      progress: progressRatio,
-                      isRunning: timer.timerState === 'running',
-                    }
-                  : null
-              }
-            />
-          </div>
-
-          {/* Selected Celestial Inspector Strip */}
-          {selectedStone ? (
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-slate-900 truncate">
-                  {selectedStone.taskTitle}
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mt-0.5">
-                  <span>{CELESTIAL_CATALOG[selectedStone.celestialType].name}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{selectedStone.tags.join(' · ')}</span>
-                </div>
-              </div>
-              <span className="font-mono tabular-nums text-xs font-medium text-slate-700 shrink-0">
-                {formatMinutes(selectedStone.durationMinutes)}
-              </span>
-            </div>
           ) : (
-            <p className="pt-3 border-t border-slate-100 text-xs text-slate-500">
-              Each completed session illuminates a star, sun, planet, nebula, or wormhole in your sky.
-            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <th className="py-3 px-6">Task</th>
+                    <th className="py-3 px-4">Tags</th>
+                    <th className="py-3 px-4">Sky Object</th>
+                    <th className="py-3 px-4 text-right">Time</th>
+                    <th className="py-3 px-4 text-right">Duration</th>
+                    <th className="py-3 px-6 text-right">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+                  {todaySessions.map((session) => {
+                    const celestial = CELESTIAL_CATALOG[session.celestialType];
+                    const isSelected = selectedSessionId === session.id;
+                    return (
+                      <tr
+                        key={session.id}
+                        onClick={() => setSelectedSessionId(session.id)}
+                        className={`cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-slate-50 dark:bg-slate-800/60'
+                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                        }`}
+                      >
+                        <td className="py-3 px-6 font-medium text-slate-900 dark:text-slate-100 max-w-xs truncate">
+                          {session.taskTitle}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          {session.tags.map((tag, idx) => (
+                            <React.Fragment key={tag}>
+                              {idx > 0 && (
+                                <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
+                                  ·
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full inline-block"
+                                  style={{
+                                    backgroundColor:
+                                      tagColorLookup.get(tag.toLowerCase()) || '#64748B',
+                                  }}
+                                  aria-hidden="true"
+                                />
+                                <span>{tag}</span>
+                              </span>
+                            </React.Fragment>
+                          ))}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                            <CelestialSwatch type={session.celestialType} size={20} />
+                            <span>{celestial.name}</span>
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                          {formatTimeOfDay(session.startedAtMs)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                          {formatMinutes(session.durationMinutes)}
+                        </td>
+                        <td
+                          className="py-3 px-6 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            aria-label={`Delete session ${session.taskTitle}`}
+                            onClick={() => void onDeleteSession(session.id)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       </div>
-
-      {/* Bottom Section: Today's Logged Tasks Table */}
-      <section aria-label="Today's sessions" className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-          <h2 className="text-base font-semibold text-slate-900">Today&apos;s Log</h2>
-          <span className="text-xs font-mono tabular-nums text-slate-500">
-            {todaySessions.length} {todaySessions.length === 1 ? 'entry' : 'entries'}
-          </span>
-        </div>
-
-        {todaySessions.length === 0 ? (
-          <div className="px-6 py-10 text-center space-y-2">
-            <p className="text-sm font-medium text-slate-700">No sessions logged today yet</p>
-            <p className="text-xs text-slate-500">
-              Start a focus block above or switch to Log Past Task to record earlier work.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-100 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-6">Task</th>
-                  <th className="py-3 px-4">Tags</th>
-                  <th className="py-3 px-4">Sky Object</th>
-                  <th className="py-3 px-4 text-right">Time</th>
-                  <th className="py-3 px-4 text-right">Duration</th>
-                  <th className="py-3 px-6 text-right">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {todaySessions.map((session) => {
-                  const celestial = CELESTIAL_CATALOG[session.celestialType];
-                  const isSelected = selectedStone?.id === session.id;
-                  return (
-                    <tr
-                      key={session.id}
-                      onClick={() => setSelectedStoneId(session.id)}
-                      className={`cursor-pointer transition-colors ${
-                        isSelected ? 'bg-slate-50/90' : 'hover:bg-slate-50/60'
-                      }`}
-                    >
-                      <td className="py-3 px-6 font-medium text-slate-900 max-w-xs truncate">
-                        {session.taskTitle}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
-                        {session.tags.map((tag, idx) => (
-                          <React.Fragment key={tag}>
-                            {idx > 0 && (
-                              <span aria-hidden="true" className="mx-1.5 text-slate-300">
-                                ·
-                              </span>
-                            )}
-                            <span className="inline-flex items-center gap-1.5">
-                              <span
-                                className="w-1.5 h-1.5 rounded-full inline-block"
-                                style={{
-                                  backgroundColor:
-                                    tagColorLookup.get(tag.toLowerCase()) || '#64748B',
-                                }}
-                                aria-hidden="true"
-                              />
-                              <span>{tag}</span>
-                            </span>
-                          </React.Fragment>
-                        ))}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-2 text-xs text-slate-600">
-                          <CelestialSwatch type={session.celestialType} size={20} />
-                          <span>{celestial.name}</span>
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
-                        {formatTimeOfDay(session.startedAtMs)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-sm font-medium text-slate-900 whitespace-nowrap">
-                        {formatMinutes(session.durationMinutes)}
-                      </td>
-                      <td
-                        className="py-3 px-6 text-right whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          aria-label={`Delete session ${session.taskTitle}`}
-                          onClick={() => void onDeleteSession(session.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </div>
   );
 };

@@ -149,14 +149,14 @@ export const LogView: React.FC<LogViewProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
             Task Log &amp; Tags
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Filter every logged focus session by tag, edit task labels, and organize your tag library.
           </p>
         </div>
-        <div className="text-xs font-mono tabular-nums text-slate-500">
+        <div className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
           Showing {filteredSessions.length} of {sessions.length} · {formatMinutes(filteredTotalMinutes)}
         </div>
       </div>
@@ -165,10 +165,10 @@ export const LogView: React.FC<LogViewProps> = ({
         {/* Main Filterable Task Log */}
         <section
           aria-label="Logged focus sessions"
-          className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden"
+          className="lg:col-span-8 bg-white dark:bg-[#0E1629] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
         >
           {/* Search + Status + Tag Filter Toolbar */}
-          <div className="p-5 border-b border-slate-200 space-y-4">
+          <div className="p-5 border-b border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
                 <Search
@@ -181,14 +181,14 @@ export const LogView: React.FC<LogViewProps> = ({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search tasks or tags..."
-                  className="w-full pl-9 pr-3 py-2 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-900 transition-colors"
+                  className="w-full pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-slate-900 dark:focus:border-teal-400 transition-colors"
                 />
               </div>
 
               <div
                 role="group"
                 aria-label="Filter by session status"
-                className="inline-flex items-center p-1 bg-slate-100 rounded-lg shrink-0 self-start"
+                className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0 self-start"
               >
                 {(['all', 'completed', 'abandoned'] as const).map((status) => (
                   <button
@@ -197,8 +197,8 @@ export const LogView: React.FC<LogViewProps> = ({
                     onClick={() => setStatusFilter(status)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md capitalize transition-colors whitespace-nowrap shrink-0 ${
                       statusFilter === status
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {status}
@@ -215,8 +215,8 @@ export const LogView: React.FC<LogViewProps> = ({
                 aria-pressed={activeTagFilter === 'all'}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                   activeTagFilter === 'all'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-slate-900 dark:bg-teal-500 text-white dark:text-slate-950 border-slate-900 dark:border-teal-500'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
               >
                 All tags
@@ -232,13 +232,13 @@ export const LogView: React.FC<LogViewProps> = ({
                     aria-pressed={active}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-slate-900 dark:bg-teal-500 text-white dark:text-slate-950 border-slate-900 dark:border-teal-500'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: active ? '#5EEAD4' : tag.color }}
+                      style={{ backgroundColor: active ? '#0F172A' : tag.color }}
                       aria-hidden="true"
                     />
                     <span>{tag.name}</span>
@@ -252,8 +252,10 @@ export const LogView: React.FC<LogViewProps> = ({
           {/* Table */}
           {filteredSessions.length === 0 ? (
             <div className="px-6 py-12 text-center space-y-2">
-              <p className="text-sm font-medium text-slate-700">No matching sessions</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                No matching sessions
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Try clearing your search or switching back to All tags.
               </p>
               {(searchQuery || activeTagFilter !== 'all' || statusFilter !== 'all') && (
@@ -264,7 +266,7 @@ export const LogView: React.FC<LogViewProps> = ({
                     setActiveTagFilter('all');
                     setStatusFilter('all');
                   }}
-                  className="mt-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+                  className="mt-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Clear filters
                 </button>
@@ -274,7 +276,7 @@ export const LogView: React.FC<LogViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-100 text-xs font-medium text-slate-500">
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
                     <th className="py-3 px-5">Date</th>
                     <th className="py-3 px-4">Task &amp; Tags</th>
                     <th className="py-3 px-4">Sky Object</th>
@@ -284,16 +286,19 @@ export const LogView: React.FC<LogViewProps> = ({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
                   {filteredSessions.map((session) => {
                     const isEditing = editingId === session.id;
                     return (
-                      <tr key={session.id} className="hover:bg-slate-50/60 transition-colors">
+                      <tr
+                        key={session.id}
+                        className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
+                      >
                         <td className="py-3.5 px-5 align-top whitespace-nowrap">
-                          <span className="block font-mono tabular-nums text-xs font-medium text-slate-800">
+                          <span className="block font-mono tabular-nums text-xs font-medium text-slate-800 dark:text-slate-200">
                             {formatShortDate(session.dateKey)}
                           </span>
-                          <span className="block font-mono tabular-nums text-[11px] text-slate-400">
+                          <span className="block font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
                             {formatTimeOfDay(session.startedAtMs)}
                           </span>
                         </td>
@@ -307,7 +312,7 @@ export const LogView: React.FC<LogViewProps> = ({
                                 maxLength={MAX_TASK_TITLE_LENGTH}
                                 value={editTitle}
                                 onChange={(e) => setEditTitle(e.target.value)}
-                                className="w-full px-2.5 py-1.5 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-slate-900"
+                                className="w-full px-2.5 py-1.5 text-sm text-slate-900 dark:text-white bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:border-teal-500"
                               />
                               <div className="flex flex-wrap gap-1">
                                 {tags.map((tag) => {
@@ -321,8 +326,8 @@ export const LogView: React.FC<LogViewProps> = ({
                                       onClick={() => toggleEditTag(tag.name)}
                                       className={`px-2 py-0.5 text-xs rounded border ${
                                         picked
-                                          ? 'bg-slate-900 text-white border-slate-900'
-                                          : 'bg-white text-slate-600 border-slate-200'
+                                          ? 'bg-slate-900 dark:bg-teal-500 text-white dark:text-slate-950 border-slate-900 dark:border-teal-500'
+                                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                       }`}
                                     >
                                       {tag.name}
@@ -331,13 +336,13 @@ export const LogView: React.FC<LogViewProps> = ({
                                 })}
                               </div>
                               {editError && (
-                                <p className="text-xs text-red-600">{editError}</p>
+                                <p className="text-xs text-red-600 dark:text-red-400">{editError}</p>
                               )}
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => void saveEdit(session.id)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-slate-900 rounded-md"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md"
                                 >
                                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
                                   <span>Save</span>
@@ -345,7 +350,7 @@ export const LogView: React.FC<LogViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setEditingId(null)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                                 >
                                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                                   <span>Cancel</span>
@@ -354,14 +359,14 @@ export const LogView: React.FC<LogViewProps> = ({
                             </div>
                           ) : (
                             <div className="space-y-1">
-                              <p className="font-medium text-slate-900 leading-snug">
+                              <p className="font-medium text-slate-900 dark:text-slate-100 leading-snug">
                                 {session.taskTitle}
                               </p>
-                              <div className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
+                              <div className="flex flex-wrap items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
                                 {session.tags.map((tag, idx) => (
                                   <React.Fragment key={tag}>
                                     {idx > 0 && (
-                                      <span aria-hidden="true" className="mx-1 text-slate-300">
+                                      <span aria-hidden="true" className="mx-1 text-slate-300 dark:text-slate-600">
                                         ·
                                       </span>
                                     )}
@@ -380,10 +385,10 @@ export const LogView: React.FC<LogViewProps> = ({
                                 ))}
                                 {session.status === 'abandoned' && (
                                   <>
-                                    <span aria-hidden="true" className="mx-1 text-slate-300">
+                                    <span aria-hidden="true" className="mx-1 text-slate-300 dark:text-slate-600">
                                       ·
                                     </span>
-                                    <span className="text-amber-700">Unfinished</span>
+                                    <span className="text-amber-700 dark:text-amber-400">Unfinished</span>
                                   </>
                                 )}
                               </div>
@@ -392,13 +397,13 @@ export const LogView: React.FC<LogViewProps> = ({
                         </td>
 
                         <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                          <span className="inline-flex items-center gap-2 text-xs text-slate-600">
+                          <span className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                             <CelestialSwatch type={session.celestialType} size={20} />
                             <span>{CELESTIAL_CATALOG[session.celestialType].name}</span>
                           </span>
                         </td>
 
-                        <td className="py-3.5 px-4 align-top text-right font-mono tabular-nums text-sm font-medium text-slate-900 whitespace-nowrap">
+                        <td className="py-3.5 px-4 align-top text-right font-mono tabular-nums text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {formatMinutes(session.durationMinutes)}
                         </td>
 
@@ -408,7 +413,7 @@ export const LogView: React.FC<LogViewProps> = ({
                               type="button"
                               aria-label={`Edit session ${session.taskTitle}`}
                               onClick={() => startEdit(session)}
-                              className="p-1.5 text-slate-400 hover:text-slate-900 rounded-md hover:bg-slate-100 transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                             >
                               <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -416,7 +421,7 @@ export const LogView: React.FC<LogViewProps> = ({
                               type="button"
                               aria-label={`Delete session ${session.taskTitle}`}
                               onClick={() => void onDeleteSession(session.id)}
-                              className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
                             >
                               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -434,18 +439,21 @@ export const LogView: React.FC<LogViewProps> = ({
         {/* Right Panel: Tag Library Manager */}
         <aside
           aria-label="Manage tags"
-          className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+          className="lg:col-span-4 bg-white dark:bg-[#0E1629] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5"
         >
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Tag Library</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">Tag Library</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Organize tasks with mineral color tags used across your daily charts.
             </p>
           </div>
 
           <form onSubmit={(e) => void handleCreateTag(e)} className="space-y-3">
             <div className="space-y-1.5">
-              <label htmlFor="manager-tag-name" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="manager-tag-name"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
                 New tag name
               </label>
               <input
@@ -458,7 +466,7 @@ export const LogView: React.FC<LogViewProps> = ({
                   if (tagError) setTagError(null);
                 }}
                 placeholder="e.g. Research, Client, Reading"
-                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
+                className="w-full px-3 py-2 text-sm text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-teal-500"
               />
             </div>
 
@@ -474,7 +482,7 @@ export const LogView: React.FC<LogViewProps> = ({
                     onClick={() => setNewTagColor(hex)}
                     className={`w-5 h-5 rounded-full transition-transform ${
                       newTagColor === hex
-                        ? 'ring-2 ring-offset-2 ring-slate-900 scale-110'
+                        ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900 scale-110'
                         : 'hover:scale-105'
                     }`}
                     style={{ backgroundColor: hex }}
@@ -483,17 +491,17 @@ export const LogView: React.FC<LogViewProps> = ({
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-lg hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Add tag</span>
               </button>
             </div>
 
-            {tagError && <p className="text-xs text-red-600">{tagError}</p>}
+            {tagError && <p className="text-xs text-red-600 dark:text-red-400">{tagError}</p>}
           </form>
 
-          <ul className="divide-y divide-slate-100 pt-2 border-t border-slate-100">
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800/80 pt-2 border-t border-slate-100 dark:border-slate-800">
             {tags.map((tag) => {
               const count = tagCounts.get(tag.name.toLowerCase()) || 0;
               return (
@@ -507,17 +515,19 @@ export const LogView: React.FC<LogViewProps> = ({
                       style={{ backgroundColor: tag.color }}
                       aria-hidden="true"
                     />
-                    <span className="font-medium text-slate-800 truncate">{tag.name}</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                      {tag.name}
+                    </span>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono tabular-nums text-xs text-slate-400">
+                    <span className="font-mono tabular-nums text-xs text-slate-400 dark:text-slate-500">
                       {count}
                     </span>
                     <button
                       type="button"
                       aria-label={`Delete tag ${tag.name}`}
                       onClick={() => void onDeleteTag(tag.id)}
-                      className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
+                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
