@@ -1,7 +1,57 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, session, shell } = require('electron');
 const path = require('path');
+const {
+  isAllowedAuthPopupUrl,
+  sanitizeDesktopUserAgent,
+  startStaticServer,
+} = require('./desktopHelpers.cjs');
 
-function createMainWindow() {
+let localServer = null;
+
+function configureWindowHandlers(win, localOrigin) {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedAuthPopupUrl(url, localOrigin)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          autoHideMenuBar: true,
+          parent: win,
+          modal: false,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            backgroundThrottling: false,
+          },
+        },
+      };
+    }
+
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('did-create-window', (childWin) => {
+    childWin.webContents.setWindowOpenHandler(({ url }) => {
+      if (isAllowedAuthPopupUrl(url, localOrigin)) {
+        return { action: 'allow' };
+      }
+      if (url.startsWith('http://') || url.startsWith('https://')) {
+        shell.openExternal(url);
+      }
+      return { action: 'deny' };
+    });
+  });
+}
+
+async function createMainWindow() {
+  if (!localServer) {
+    localServer = await startStaticServer(path.join(__dirname, 'dist'), 45123);
+  }
+
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
@@ -18,32 +68,31 @@ function createMainWindow() {
     },
   });
 
-  // Load bundled production dist/index.html built from Vite
-  win.loadFile(path.join(__dirname, 'dist', 'index.html'));
-
-  // Allow OAuth popups (Google Sign-In / Tasks) while opening external links safely
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (
-      url.startsWith('https://accounts.google.com') ||
-      url.includes('firebaseapp.com/__/auth')
-    ) {
-      return { action: 'allow' };
-    }
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      shell.openExternal(url);
-    }
-    return { action: 'deny' };
-  });
+  configureWindowHandlers(win, localServer.origin);
+  await win.loadURL(localServer.url);
 }
 
-app.whenReady().then(() => {
-  createMainWindow();
+app.whenReady().then(async () => {
+  const cleanUa = sanitizeDesktopUserAgent(app.userAgentFallback);
+  if (cleanUa) {
+    app.userAgentFallback = cleanUa;
+    session.defaultSession.setUserAgent(cleanUa);
+  }
+
+  await createMainWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+      void createMainWindow();
     }
   });
+});
+
+app.on('will-quit', () => {
+  if (localServer) {
+    void localServer.close();
+    localServer = null;
+  }
 });
 
 app.on('window-all-closed', () => {

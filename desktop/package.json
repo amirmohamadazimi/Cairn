@@ -19,6 +19,7 @@
     },
     "files": [
       "main.cjs",
+      "desktopHelpers.cjs",
       "dist/**/*",
       "icon.png"
     ],

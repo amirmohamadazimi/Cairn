@@ -1,11 +1,15 @@
 import React from 'react';
-import { CheckCircle2, Circle, ListTodo, Play, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Circle, ExternalLink, ListTodo, Play, RefreshCw } from 'lucide-react';
 import type { GoogleTasksState } from '../hooks/useGoogleTasks';
+import type { FormattedAuthError } from '../utils/authErrors';
 
 interface GoogleTasksPanelProps {
   accessToken: string | null;
   tasksState: GoogleTasksState;
+  signingIn?: boolean;
+  authErrorDetails?: FormattedAuthError | null;
   onConnectGoogle: () => Promise<void>;
+  onTryRedirectSignIn?: () => Promise<void>;
   onPickTaskForFocus: (title: string) => void;
 }
 
@@ -19,7 +23,10 @@ function formatDueDate(iso?: string): string | null {
 export const GoogleTasksPanel: React.FC<GoogleTasksPanelProps> = ({
   accessToken,
   tasksState,
+  signingIn = false,
+  authErrorDetails = null,
   onConnectGoogle,
+  onTryRedirectSignIn,
   onPickTaskForFocus,
 }) => {
   const { taskLists, selectedListId, setSelectedListId, tasks, loading, error, refresh } =
@@ -83,8 +90,9 @@ export const GoogleTasksPanel: React.FC<GoogleTasksPanelProps> = ({
           </p>
           <button
             type="button"
+            disabled={signingIn}
             onClick={() => void onConnectGoogle()}
-            className="inline-flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-xs transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-xs transition-colors whitespace-nowrap disabled:opacity-60 disabled:cursor-wait"
           >
             <svg
               width="16"
@@ -110,8 +118,39 @@ export const GoogleTasksPanel: React.FC<GoogleTasksPanelProps> = ({
                 d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
               />
             </svg>
-            <span>Sign in with Google</span>
+            <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
           </button>
+
+          {authErrorDetails && (
+            <div className="w-full max-w-md text-left p-2.5 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/70 text-[11px] text-red-700 dark:text-red-300 space-y-2">
+              <p>{authErrorDetails.message}</p>
+              {(authErrorDetails.showOpenInNewTab || authErrorDetails.canTryRedirect) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {authErrorDetails.showOpenInNewTab && typeof window !== 'undefined' && (
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 font-medium text-red-800 dark:text-red-200 bg-white dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-md hover:bg-red-50 transition-colors"
+                    >
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      <span>Open in new tab</span>
+                    </a>
+                  )}
+                  {authErrorDetails.canTryRedirect && onTryRedirectSignIn && (
+                    <button
+                      type="button"
+                      disabled={signingIn}
+                      onClick={() => void onTryRedirectSignIn()}
+                      className="px-2.5 py-1 font-medium text-red-800 dark:text-red-200 bg-white dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-md hover:bg-red-50 transition-colors"
+                    >
+                      Use redirect sign-in
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       ) : loading && tasks.length === 0 ? (
         <div className="space-y-2.5 py-2" aria-busy="true" aria-label="Loading Google Tasks">

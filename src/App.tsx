@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { LogOut, MonitorDown, Moon, Sun, Upload } from 'lucide-react';
+import { ExternalLink, LogOut, MonitorDown, Moon, Sun, Upload, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FocusView } from './components/FocusView';
 import { SanctuaryView } from './components/SanctuaryView';
@@ -193,10 +193,11 @@ function CairnWorkspace() {
             ) : (
               <button
                 type="button"
+                disabled={store.signingIn}
                 onClick={() => void store.signIn()}
-                className="px-4 py-2 text-xs font-medium text-white dark:text-slate-950 bg-slate-900 dark:bg-white rounded-lg hover:bg-slate-800 dark:hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                className="px-4 py-2 text-xs font-medium text-white dark:text-slate-950 bg-slate-900 dark:bg-white rounded-lg hover:bg-slate-800 dark:hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-wait"
               >
-                Sign in
+                {store.signingIn ? 'Signing in...' : 'Sign in'}
               </button>
             )}
           </div>
@@ -235,9 +236,40 @@ function CairnWorkspace() {
             {store.authError && (
               <div
                 role="alert"
-                className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs rounded-lg px-4 py-3"
+                className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3"
               >
-                {store.authError}
+                <span className="flex-1 min-w-[200px]">{store.authError}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {store.authErrorDetails?.showOpenInNewTab && typeof window !== 'undefined' && (
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-red-800 dark:text-red-200 bg-white dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-md hover:bg-red-50 transition-colors"
+                    >
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      <span>Open in new tab</span>
+                    </a>
+                  )}
+                  {store.authErrorDetails?.canTryRedirect && (
+                    <button
+                      type="button"
+                      disabled={store.signingIn}
+                      onClick={() => void store.signInWithRedirectFallback()}
+                      className="px-2.5 py-1 text-[11px] font-medium text-red-800 dark:text-red-200 bg-white dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-md hover:bg-red-50 transition-colors"
+                    >
+                      Use redirect sign-in
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={store.clearAuthError}
+                    aria-label="Dismiss sign in error"
+                    className="p-1 text-red-500 hover:text-red-800 dark:text-red-400 dark:hover:text-red-200 rounded"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             )}
 
@@ -272,7 +304,10 @@ function CairnWorkspace() {
             onChangeSkin={setSkinId}
             googleAccessToken={store.googleAccessToken}
             googleTasks={googleTasks}
+            signingIn={store.signingIn}
+            authErrorDetails={store.authErrorDetails}
             onConnectGoogle={store.signIn}
+            onTryRedirectSignIn={store.signInWithRedirectFallback}
             onLogSession={store.addSession}
             onAddTag={store.addTag}
             onDeleteSession={store.deleteSession}

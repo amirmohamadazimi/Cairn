@@ -20,6 +20,7 @@ export const googleProvider = new GoogleAuthProvider();
 for (const scope of WORKSPACE_SCOPES) {
   googleProvider.addScope(scope);
 }
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // In-memory-only OAuth access token cache (never persisted to localStorage/sessionStorage)
 let cachedGoogleAccessToken: string | null = null;

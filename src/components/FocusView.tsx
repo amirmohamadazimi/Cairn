@@ -43,6 +43,7 @@ import { CosmosCanvas, type CosmosCanvasHandle } from './CosmosCanvas';
 import { DailyGoalsPanel } from './DailyGoalsPanel';
 import { GoogleTasksPanel } from './GoogleTasksPanel';
 import { CelestialSwatch } from './SkyIllustration';
+import type { FormattedAuthError } from '../utils/authErrors';
 
 const QUICK_LOG_PRESETS = [15, 25, 45, 50, 60, 90] as const;
 
@@ -57,7 +58,10 @@ interface FocusViewProps {
   onChangeSkin: (skinId: CelestialSkinId) => void;
   googleAccessToken: string | null;
   googleTasks: GoogleTasksState;
+  signingIn: boolean;
+  authErrorDetails: FormattedAuthError | null;
   onConnectGoogle: () => Promise<void>;
+  onTryRedirectSignIn: () => Promise<void>;
   onLogSession: (
     draft: SessionDraftInput
   ) => Promise<{ ok: true; session: FocusSession } | { ok: false; error: string }>;
@@ -83,7 +87,10 @@ export const FocusView: React.FC<FocusViewProps> = ({
   onChangeSkin,
   googleAccessToken,
   googleTasks,
+  signingIn,
+  authErrorDetails,
   onConnectGoogle,
+  onTryRedirectSignIn,
   onLogSession,
   onAddTag,
   onDeleteSession,
@@ -931,7 +938,10 @@ export const FocusView: React.FC<FocusViewProps> = ({
             <GoogleTasksPanel
               accessToken={googleAccessToken}
               tasksState={googleTasks}
+              signingIn={signingIn}
+              authErrorDetails={authErrorDetails}
               onConnectGoogle={onConnectGoogle}
+              onTryRedirectSignIn={onTryRedirectSignIn}
               onPickTaskForFocus={handleLoadTaskIntoTimer}
             />
           </div>

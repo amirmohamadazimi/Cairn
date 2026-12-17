@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -51,6 +53,13 @@ import {
   TAG_COLOR_PALETTE,
   validateSessionDraft,
 } from '../utils/focusEngine';
+import {
+  extractFirebaseAuthCode,
+  formatFirebaseAuthError,
+  isEmbeddedFrame,
+  shouldFallbackToRedirect,
+  type FormattedAuthError,
+} from '../utils/authErrors';
 
 const LOCAL_STORAGE_KEY = 'cairn_focus_workspace_v1';
 const DAILY_GOALS_STORAGE_KEY = 'cairn_daily_goals_v1';
@@ -171,8 +180,12 @@ export interface FocusStore {
   sessions: FocusSession[];
   dailyGoals: DailyGoalItem[];
   hasLocalDataToImport: boolean;
+  signingIn: boolean;
   authError: string | null;
+  authErrorDetails: FormattedAuthError | null;
+  clearAuthError: () => void;
   signIn: () => Promise<void>;
+  signInWithRedirectFallback: () => Promise<void>;
   signOutUser: () => Promise<void>;
   clearGoogleAccessToken: () => void;
   importLocalToCloud: () => Promise<void>;
@@ -208,10 +221,12 @@ export function useFocusStore(): FocusStore {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authErrorDetails, setAuthErrorDetails] = useState<FormattedAuthError | null>(null);
   const [googleAccessToken, setGoogleAccessTokenState] = useState<string | null>(() =>
     getGoogleAccessToken()
   );
+  const signingInRef = useRef(false);
 
   const [preferences, setPreferences] = useState<UserPreferences>(
     initialLocal.current.preferences
@@ -240,6 +255,33 @@ export function useFocusStore(): FocusStore {
     if (!authReady || user) return;
     saveLocalWorkspace({ preferences, tags, sessions });
   }, [authReady, user, preferences, tags, sessions]);
+
+  // Complete pending redirect sign-in (for browsers that fell back from popup)
+  useEffect(() => {
+    let active = true;
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (!active || !result) return;
+        const credential = GoogleAuthProvider.credentialFromResult(result);
+        if (credential?.accessToken) {
+          setGoogleAccessToken(credential.accessToken);
+        }
+      })
+      .catch((error) => {
+        if (!active) return;
+        const formatted = formatFirebaseAuthError(error, {
+          hostname: window.location.hostname,
+          protocol: window.location.protocol,
+          embeddedInIframe: isEmbeddedFrame(),
+        });
+        if (formatted) {
+          setAuthErrorDetails(formatted);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Subscribe to Firebase Auth state
   useEffect(() => {
@@ -378,8 +420,40 @@ export function useFocusStore(): FocusStore {
     };
   }, [authReady, user]);
 
+  const clearAuthError = useCallback(() => {
+    setAuthErrorDetails(null);
+  }, []);
+
+  const signInWithRedirectFallback = useCallback(async () => {
+    if (signingInRef.current) return;
+    signingInRef.current = true;
+    setSigningIn(true);
+    setAuthErrorDetails(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (error) {
+      const formatted = formatFirebaseAuthError(error, {
+        hostname: window.location.hostname,
+        protocol: window.location.protocol,
+        embeddedInIframe: isEmbeddedFrame(),
+      });
+      if (formatted) {
+        setAuthErrorDetails(formatted);
+      }
+    } finally {
+      signingInRef.current = false;
+      setSigningIn(false);
+    }
+  }, []);
+
   const signIn = useCallback(async () => {
-    setAuthError(null);
+    if (signingInRef.current) return;
+    signingInRef.current = true;
+    setSigningIn(true);
+    setAuthErrorDetails(null);
+    const startedAt = Date.now();
+    const embedded = isEmbeddedFrame();
+
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -387,19 +461,41 @@ export function useFocusStore(): FocusStore {
         setGoogleAccessToken(credential.accessToken);
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Unable to sign in right now.';
-      if (msg.includes('unauthorized-domain')) {
-        setAuthError(
-          `Add "${window.location.hostname}" to Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In on this host.`
-        );
-      } else if (!msg.includes('popup-closed-by-user')) {
-        setAuthError('Sign in could not be completed. Please allow popups and try again.');
+      const code = extractFirebaseAuthCode(error);
+      if (shouldFallbackToRedirect(code, embedded)) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectError) {
+          const formattedRedirect = formatFirebaseAuthError(redirectError, {
+            hostname: window.location.hostname,
+            protocol: window.location.protocol,
+            embeddedInIframe: embedded,
+          });
+          if (formattedRedirect) {
+            setAuthErrorDetails(formattedRedirect);
+          }
+          return;
+        }
       }
+
+      const formatted = formatFirebaseAuthError(error, {
+        hostname: window.location.hostname,
+        protocol: window.location.protocol,
+        embeddedInIframe: embedded,
+        elapsedMs: Date.now() - startedAt,
+      });
+      if (formatted) {
+        setAuthErrorDetails(formatted);
+      }
+    } finally {
+      signingInRef.current = false;
+      setSigningIn(false);
     }
   }, []);
 
   const signOutUser = useCallback(async () => {
-    setAuthError(null);
+    setAuthErrorDetails(null);
     setGoogleAccessToken(null);
     await signOut(auth);
   }, []);
@@ -722,11 +818,13 @@ export function useFocusStore(): FocusStore {
   }, []);
 
   const hasLocalDataToImport = Boolean(user && cloudReady && sessions.length === 0);
+  const authError = authErrorDetails?.message ?? null;
 
   return {
     user,
     authReady,
     syncing,
+    signingIn,
     googleAccessToken,
     preferences,
     tags,
@@ -734,7 +832,10 @@ export function useFocusStore(): FocusStore {
     dailyGoals,
     hasLocalDataToImport,
     authError,
+    authErrorDetails,
+    clearAuthError,
     signIn,
+    signInWithRedirectFallback,
     signOutUser,
     clearGoogleAccessToken,
     importLocalToCloud,
