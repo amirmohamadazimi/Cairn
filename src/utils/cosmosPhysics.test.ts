@@ -6,8 +6,10 @@ import {
   createCometBody,
   DEFAULT_PHYSICS_CONFIG,
   stepCosmosPhysics,
+  triggerCollisionClash,
   type PhysicsBody,
 } from './cosmosPhysics';
+import { CELESTIAL_SKINS } from './celestialSkins';
 import type { FocusSession } from '../types/focus';
 
 function makeBody(partial: Partial<PhysicsBody> & { id: string }): PhysicsBody {
@@ -66,7 +68,7 @@ test('elastic collision separates overlapping bodies and reverses approaching ve
   assert.ok(left.vx < 0, 'Left body should bounce left');
   assert.ok(right.vx > 0, 'Right body should bounce right');
   assert.ok(right.x - left.x >= left.radius + right.radius, 'Bodies should no longer overlap');
-  assert.ok(sparks.length > 0, 'Noticeable collision should emit sparks');
+  assert.ok(sparks.length >= 6, 'Noticeable collision should emit rich spark burst');
 });
 
 test('buildInitialBodies anchors heaviest session near center and gives lighter bodies orbital motion', () => {
@@ -102,7 +104,7 @@ test('buildInitialBodies anchors heaviest session near center and gives lighter 
   assert.ok(orbiterSpeed > 15, 'Orbiting star should have non-zero tangential orbital speed');
 });
 
-test('createCometBody and applyGravityPulse inject kinetic energy safely', () => {
+test('createCometBody, applyGravityPulse, and triggerCollisionClash inject kinetic energy safely', () => {
   const comet = createCometBody(1000, 600, 'comet_1', () => 0.7);
   assert.equal(comet.type, 'comet');
   assert.ok(Math.hypot(comet.vx, comet.vy) > 50);
@@ -110,4 +112,18 @@ test('createCometBody and applyGravityPulse inject kinetic energy safely', () =>
   const stationary = makeBody({ id: 'p1', x: 520, y: 300, vx: 0, vy: 0 });
   applyGravityPulse([stationary], 400, 300, 90);
   assert.ok(Math.hypot(stationary.vx, stationary.vy) > 10);
+
+  const outer = makeBody({ id: 'p2', x: 700, y: 300, vx: 0, vy: 0 });
+  triggerCollisionClash([outer], 400, 300, 120);
+  assert.ok(outer.vx < -20, 'Collision clash should accelerate body inward toward origin');
+});
+
+test('CELESTIAL_SKINS provides 5 distinct skins with full palettes', () => {
+  assert.equal(CELESTIAL_SKINS.length, 5);
+  const ids = new Set(CELESTIAL_SKINS.map((s) => s.id));
+  assert.equal(ids.size, 5);
+  for (const skin of CELESTIAL_SKINS) {
+    assert.ok(skin.name.length > 0);
+    assert.equal(skin.jupiter.bands.length, 5);
+  }
 });

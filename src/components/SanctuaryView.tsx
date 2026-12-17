@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import type { FocusSession, FocusTag } from '../types/focus';
+import type { CelestialSkinId, FocusSession, FocusTag } from '../types/focus';
 import {
   CELESTIAL_CATALOG,
   COLLECTIBLE_CELESTIALS,
@@ -19,6 +19,7 @@ interface SanctuaryViewProps {
   tags: FocusTag[];
   currentStreak: number;
   longestStreak: number;
+  skinId: CelestialSkinId;
 }
 
 export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
@@ -26,6 +27,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
   tags,
   currentStreak,
   longestStreak,
+  skinId,
 }) => {
   const [rangeDays, setRangeDays] = useState<7 | 14>(7);
   const todayKey = formatDateKey(new Date());
@@ -165,7 +167,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
                 </div>
 
                 <div className="w-full h-32 rounded-md overflow-hidden">
-                  <SkyIllustration sessions={daySessions} compact />
+                  <SkyIllustration sessions={daySessions} compact skinId={skinId} />
                 </div>
 
                 <div className="w-full pt-2 mt-1 flex items-center justify-between text-xs">
@@ -215,6 +217,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
                 sessions={activeDaySessions}
                 selectedSessionId={selectedSessionId}
                 onSelectSession={(s) => setSelectedSessionId(s.id)}
+                skinId={skinId}
               />
             </div>
 
@@ -240,7 +243,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
                             {session.taskTitle}
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                            <CelestialSwatch type={session.celestialType} size={16} />
+                            <CelestialSwatch type={session.celestialType} size={16} skinId={skinId} />
                             <span>{CELESTIAL_CATALOG[session.celestialType].name}</span>
                             <span aria-hidden="true">·</span>
                             {session.tags.map((t, i) => (
@@ -336,7 +339,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
                     className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <CelestialSwatch type={celestialType} size={26} />
+                      <CelestialSwatch type={celestialType} size={26} skinId={skinId} />
                       <div className="min-w-0">
                         <p
                           className={`text-xs font-medium truncate ${

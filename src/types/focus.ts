@@ -129,3 +129,12 @@ export interface GoogleTaskItem {
   listId: string;
 }
 
+export type CelestialSkinId =
+  | 'observatory'
+  | 'aurora'
+  | 'crimson'
+  | 'cyber'
+  | 'eclipse';
+
+export type FloatingMotionMode = 'vh' | 'h' | 'v' | 'pinned';
+

@@ -77,6 +77,7 @@ export interface FocusTimerController {
   floatMode: FloatMode;
   pipWindow: Window | null;
   toggleFloatWindow: () => Promise<void>;
+  openDesktopPiP: () => Promise<void>;
   closeFloatWindow: () => void;
 }
 
@@ -664,16 +665,11 @@ export function useFocusTimer({
     };
   }, [pipWindow, cleanupVideoPiP]);
 
-  const toggleFloatWindow = useCallback(async () => {
-    if (floatMode !== 'closed') {
-      closeFloatWindow();
-      return;
-    }
-
+  const openDesktopPiP = useCallback(async () => {
     const docPiP = (window as WindowWithDocPiP).documentPictureInPicture;
     if (docPiP && typeof docPiP.requestWindow === 'function') {
       try {
-        const win = await docPiP.requestWindow({ width: 320, height: 224 });
+        const win = await docPiP.requestWindow({ width: 320, height: 240 });
         win.document.title = 'Cairn Mini';
         copyStylesToWindow(win);
         win.document.documentElement.classList.add('dark');
@@ -756,8 +752,17 @@ export function useFocusTimer({
       }
     }
 
+    latestRef.current.onNotify('Using movable floating patrol window');
     setFloatMode('in-app');
-  }, [floatMode, closeFloatWindow, cleanupVideoPiP]);
+  }, [cleanupVideoPiP]);
+
+  const toggleFloatWindow = useCallback(async () => {
+    if (floatMode !== 'closed') {
+      closeFloatWindow();
+      return;
+    }
+    setFloatMode('in-app');
+  }, [floatMode, closeFloatWindow]);
 
   const activeTotalSec = Math.max(1, (phase === 'rest' ? restMinutes : targetMinutes) * 60);
   const progressRatio = useMemo(
@@ -804,6 +809,7 @@ export function useFocusTimer({
     floatMode,
     pipWindow,
     toggleFloatWindow,
+    openDesktopPiP,
     closeFloatWindow,
   };
 }

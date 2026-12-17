@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { LogOut, Moon, Sun, Upload } from 'lucide-react';
+import { LogOut, MonitorDown, Moon, Sun, Upload } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FocusView } from './components/FocusView';
 import { SanctuaryView } from './components/SanctuaryView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { LogView } from './components/LogView';
 import { FloatingMiniWindow } from './components/FloatingMiniWindow';
+import { DesktopInstallModal } from './components/DesktopInstallModal';
 import { useFocusStore } from './hooks/useFocusStore';
 import { useFocusTimer } from './hooks/useFocusTimer';
 import { useGoogleTasks } from './hooks/useGoogleTasks';
-import type { NavTab, ThemeMode } from './types/focus';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import type { CelestialSkinId, NavTab, ThemeMode } from './types/focus';
+import { CELESTIAL_SKINS } from './utils/celestialSkins';
 import { calculateStreak } from './utils/focusEngine';
 
 const THEME_STORAGE_KEY = 'cairn_theme_v1';
+const SKIN_STORAGE_KEY = 'cairn_cosmos_skin_v1';
 
 const NAV_ITEMS: readonly { id: NavTab; label: string }[] = [
   { id: 'focus', label: 'Focus' },
@@ -31,12 +35,35 @@ function getInitialTheme(): ThemeMode {
   return 'dark';
 }
 
+function getInitialSkin(): CelestialSkinId {
+  try {
+    const saved = window.localStorage.getItem(SKIN_STORAGE_KEY);
+    if (saved && CELESTIAL_SKINS.some((s) => s.id === saved)) {
+      return saved as CelestialSkinId;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'observatory';
+}
+
 function CairnWorkspace() {
   const store = useFocusStore();
   const [activeTab, setActiveTab] = useState<NavTab>('focus');
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [skinId, setSkinId] = useState<CelestialSkinId>(getInitialSkin);
+  const [showInstallModal, setShowInstallModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const pwa = usePWAInstall();
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SKIN_STORAGE_KEY, skinId);
+    } catch {
+      // ignore
+    }
+  }, [skinId]);
 
   // Sync Tailwind v4 class-based dark mode on <html>
   useEffect(() => {
@@ -89,7 +116,7 @@ function CairnWorkspace() {
   return (
     <div className="min-h-screen max-w-full overflow-x-clip bg-[#F8F9FA] dark:bg-[#060A14] text-[#0F172A] dark:text-slate-100 flex flex-col transition-colors">
       {/* Strict 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#080D1B]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80">
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#080D1B]/95 border-b border-slate-200 dark:border-slate-800/80">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-6">
           {/* Zone 1: Single-line brand wordmark */}
           <button
@@ -125,8 +152,19 @@ function CairnWorkspace() {
             })}
           </nav>
 
-          {/* Zone 3: Theme toggle + Sign in / Account */}
+          {/* Zone 3: Install (.exe / Desktop), Theme toggle, Sign in / Account */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowInstallModal(true)}
+              aria-label="Install Cairn desktop app or Windows exe"
+              title="Install Desktop App / Windows .exe"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800/90 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              <MonitorDown className="w-3.5 h-3.5 text-teal-600 dark:text-teal-300" aria-hidden="true" />
+              <span className="hidden sm:inline">Desktop / .exe</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
@@ -230,6 +268,8 @@ function CairnWorkspace() {
             dailyGoalMinutes={store.preferences.dailyGoalMinutes}
             currentStreak={streak.currentStreak}
             timer={timer}
+            skinId={skinId}
+            onChangeSkin={setSkinId}
             googleAccessToken={store.googleAccessToken}
             googleTasks={googleTasks}
             onConnectGoogle={store.signIn}
@@ -252,6 +292,7 @@ function CairnWorkspace() {
                 tags={store.tags}
                 currentStreak={streak.currentStreak}
                 longestStreak={streak.longestStreak}
+                skinId={skinId}
               />
             )}
 
@@ -280,10 +321,21 @@ function CairnWorkspace() {
         )}
       </main>
 
-      {/* Desktop Floating Mini-Window (Document PiP / Video PiP / Draggable fallback) */}
+      {/* Desktop Floating Mini-Window (Movable orthogonal patrol + optional OS PiP) */}
       <FloatingMiniWindow
         timer={timer}
+        skinId={skinId}
         onJumpToFocus={activeTab !== 'focus' ? () => setActiveTab('focus') : undefined}
+      />
+
+      {/* Desktop App / Windows .exe Install Modal */}
+      <DesktopInstallModal
+        open={showInstallModal}
+        onClose={() => setShowInstallModal(false)}
+        isInstallable={pwa.isInstallable}
+        isInstalled={pwa.isInstalled}
+        isIOS={pwa.isIOS}
+        onTriggerPWAInstall={pwa.install}
       />
 
       {/* Quiet Toast Feedback */}

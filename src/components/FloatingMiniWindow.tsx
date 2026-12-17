@@ -1,23 +1,86 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Coffee, GripHorizontal, Pause, Play, SkipForward, X } from 'lucide-react';
+import {
+  Check,
+  Coffee,
+  GripHorizontal,
+  MoveHorizontal,
+  MoveVertical,
+  Pause,
+  PictureInPicture2,
+  Pin,
+  Play,
+  SkipForward,
+  X,
+} from 'lucide-react';
 import type { FocusTimerController } from '../hooks/useFocusTimer';
+import type { CelestialSkinId, FloatingMotionMode } from '../types/focus';
+import { getCelestialSkin } from '../utils/celestialSkins';
+import {
+  clampFloatingPosition,
+  createFloatingMotionState,
+  stepFloatingMotion,
+  type FloatingBounds,
+  type FloatingMotionState,
+} from '../utils/floatingMotion';
 import { CELESTIAL_CATALOG, formatClock } from '../utils/focusEngine';
 import { CelestialSwatch } from './SkyIllustration';
 
+const FLOAT_MOTION_STORAGE_KEY = 'cairn_float_motion_v1';
+const WIDGET_WIDTH = 304;
+const WIDGET_HEIGHT = 204;
+const MARGIN = 14;
+
+function getViewportBounds(): FloatingBounds {
+  if (typeof window === 'undefined') {
+    return { minX: MARGIN, maxX: 600, minY: 64, maxY: 500 };
+  }
+  return {
+    minX: MARGIN,
+    maxX: Math.max(MARGIN, window.innerWidth - WIDGET_WIDTH - MARGIN),
+    minY: 64,
+    maxY: Math.max(64, window.innerHeight - WIDGET_HEIGHT - MARGIN),
+  };
+}
+
+function getInitialMotionMode(): FloatingMotionMode {
+  try {
+    const saved = window.localStorage.getItem(FLOAT_MOTION_STORAGE_KEY);
+    if (saved === 'vh' || saved === 'h' || saved === 'v' || saved === 'pinned') {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'vh';
+}
+
 interface FloatingMiniWindowProps {
   timer: FocusTimerController;
+  skinId: CelestialSkinId;
   onJumpToFocus?: () => void;
 }
 
 const MiniWindowContent: React.FC<{
   timer: FocusTimerController;
+  skinId: CelestialSkinId;
   isDocPiP: boolean;
+  motionMode: FloatingMotionMode;
+  onChangeMotionMode: (mode: FloatingMotionMode) => void;
   onJumpToFocus?: () => void;
   onPointerDownHeader?: (e: React.PointerEvent<HTMLDivElement>) => void;
-}> = ({ timer, isDocPiP, onJumpToFocus, onPointerDownHeader }) => {
+}> = ({
+  timer,
+  skinId,
+  isDocPiP,
+  motionMode,
+  onChangeMotionMode,
+  onJumpToFocus,
+  onPointerDownHeader,
+}) => {
   const isRest = timer.phase === 'rest';
   const celestialMeta = CELESTIAL_CATALOG[timer.projectedCelestialType];
+  const skin = getCelestialSkin(skinId);
   const ringRadius = 24;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - timer.progressRatio);
@@ -37,12 +100,13 @@ const MiniWindowContent: React.FC<{
   return (
     <div
       data-testid="floating-mini-window"
+      data-motion-mode={motionMode}
       className={`text-slate-100 select-none flex flex-col justify-between ${
-        isRest ? 'bg-[#120F26]' : 'bg-[#0B1120]'
+        isRest ? 'bg-[#120F26]/96' : 'bg-[#0B1120]/96'
       } ${
         isDocPiP
           ? 'w-full h-screen max-w-md mx-auto p-4'
-          : 'w-[292px] rounded-xl border border-slate-700/80 shadow-2xl overflow-hidden'
+          : 'w-[304px] rounded-xl border border-slate-700/80 shadow-2xl overflow-hidden'
       }`}
     >
       {/* Top Drag / Header Bar */}
@@ -51,7 +115,7 @@ const MiniWindowContent: React.FC<{
         className={`flex items-center justify-between gap-2 ${
           isDocPiP
             ? 'pb-2 border-b border-slate-800/80'
-            : 'px-3.5 py-2.5 bg-slate-900/90 border-b border-slate-800 cursor-grab active:cursor-grabbing touch-none'
+            : 'px-3.5 py-2 bg-slate-900/90 border-b border-slate-800 cursor-grab active:cursor-grabbing touch-none'
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -65,9 +129,8 @@ const MiniWindowContent: React.FC<{
             ·
           </span>
           <span
-            className={`text-[11px] font-medium whitespace-nowrap ${
-              isRest ? 'text-violet-300' : 'text-teal-300'
-            }`}
+            className="text-[11px] font-medium whitespace-nowrap"
+            style={{ color: isRest ? '#C4B5FD' : skin.sky.accent }}
           >
             {statusText}
           </span>
@@ -79,9 +142,21 @@ const MiniWindowContent: React.FC<{
               type="button"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={onJumpToFocus}
-              className="px-2 py-0.5 text-[11px] font-medium text-slate-400 hover:text-white rounded transition-colors whitespace-nowrap"
+              className="px-1.5 py-0.5 text-[11px] font-medium text-slate-400 hover:text-white rounded transition-colors whitespace-nowrap"
             >
               Open
+            </button>
+          )}
+          {!isDocPiP && (
+            <button
+              type="button"
+              aria-label="Pop out desktop Picture-in-Picture window"
+              title="Pop out desktop Picture-in-Picture window"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => void timer.openDesktopPiP()}
+              className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition-colors"
+            >
+              <PictureInPicture2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
           <button
@@ -96,13 +171,79 @@ const MiniWindowContent: React.FC<{
         </div>
       </div>
 
+      {/* Orthogonal Line Motion Mode Selector */}
+      {!isDocPiP && (
+        <div
+          aria-label="Floating path mode"
+          className="px-3.5 py-1.5 bg-slate-900/55 border-b border-slate-800/70 flex items-center justify-between gap-2 text-[10px]"
+        >
+          <span className="text-slate-400 truncate">Drag anywhere · glides in lines</span>
+          <div className="inline-flex items-center gap-0.5 bg-slate-950/80 border border-slate-800 rounded-md p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onChangeMotionMode('vh')}
+              aria-pressed={motionMode === 'vh'}
+              title="Move in vertical & horizontal lines from where you put it"
+              className={`px-1.5 py-0.5 rounded font-mono font-medium transition-colors ${
+                motionMode === 'vh'
+                  ? 'bg-white text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              V+H
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeMotionMode('h')}
+              aria-pressed={motionMode === 'h'}
+              title="Move strictly horizontally along placed row"
+              aria-label="Horizontal line motion"
+              className={`px-1.5 py-0.5 rounded transition-colors ${
+                motionMode === 'h'
+                  ? 'bg-white text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <MoveHorizontal className="w-3 h-3" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeMotionMode('v')}
+              aria-pressed={motionMode === 'v'}
+              title="Move strictly vertically along placed column"
+              aria-label="Vertical line motion"
+              className={`px-1.5 py-0.5 rounded transition-colors ${
+                motionMode === 'v'
+                  ? 'bg-white text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <MoveVertical className="w-3 h-3" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeMotionMode('pinned')}
+              aria-pressed={motionMode === 'pinned'}
+              title="Pin stationary where placed"
+              aria-label="Pin stationary"
+              className={`px-1.5 py-0.5 rounded transition-colors ${
+                motionMode === 'pinned'
+                  ? 'bg-white text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Pin className="w-3 h-3" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Cosmic Countdown Stage */}
       <div
         className={
-          isDocPiP ? 'py-3 flex items-center gap-3.5' : 'px-4 py-3.5 flex items-center gap-3.5'
+          isDocPiP ? 'py-3 flex items-center gap-3.5' : 'px-4 py-3 flex items-center gap-3.5'
         }
       >
-        {/* Mini orbital progress ring + live animated celestial glyph or rest moon */}
         <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
           <svg className="w-full h-full -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
             <circle
@@ -119,7 +260,7 @@ const MiniWindowContent: React.FC<{
               r={ringRadius}
               fill="none"
               stroke={
-                isRest ? '#A78BFA' : timer.timerState === 'running' ? '#2DD4BF' : '#64748B'
+                isRest ? '#A78BFA' : timer.timerState === 'running' ? skin.sky.accent : '#64748B'
               }
               strokeWidth="3"
               strokeLinecap="round"
@@ -138,12 +279,12 @@ const MiniWindowContent: React.FC<{
                 type={timer.projectedCelestialType}
                 size={34}
                 animate={timer.timerState !== 'paused'}
+                skinId={skinId}
               />
             )}
           </div>
         </div>
 
-        {/* Tabular countdown & active task */}
         <div className="min-w-0 flex-1">
           <div
             data-testid="floating-timer-display"
@@ -159,7 +300,7 @@ const MiniWindowContent: React.FC<{
           <p className="text-[11px] text-slate-400 truncate mt-0.5">
             {isRest
               ? `${timer.targetMinutes}/${timer.restMinutes} Pomodoro Rest`
-              : celestialMeta.name}
+              : `${celestialMeta.name} · ${skin.name}`}
           </p>
         </div>
       </div>
@@ -167,7 +308,7 @@ const MiniWindowContent: React.FC<{
       {/* Action Controls */}
       <div
         className={`flex items-center gap-2 ${
-          isDocPiP ? 'pt-2 border-t border-slate-800/80' : 'px-4 pb-3.5 pt-1'
+          isDocPiP ? 'pt-2 border-t border-slate-800/80' : 'px-4 pb-3 pt-0.5'
         }`}
       >
         {timer.timerState === 'running' ? (
@@ -247,29 +388,118 @@ const MiniWindowContent: React.FC<{
 
 export const FloatingMiniWindow: React.FC<FloatingMiniWindowProps> = ({
   timer,
+  skinId,
   onJumpToFocus,
 }) => {
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
-  const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null);
+  const [motionMode, setMotionMode] = useState<FloatingMotionMode>(getInitialMotionMode);
+  const [position, setPosition] = useState<{ x: number; y: number }>(() => {
+    const bounds = getViewportBounds();
+    return {
+      x: Math.max(bounds.minX, bounds.maxX - 18),
+      y: Math.max(bounds.minY, Math.min(bounds.maxY, Math.round(bounds.minY + (bounds.maxY - bounds.minY) * 0.25))),
+    };
+  });
+  const [isHovered, setIsHovered] = useState(false);
 
+  const motionStateRef = useRef<FloatingMotionState>(
+    createFloatingMotionState(position.x, position.y, motionMode, getViewportBounds())
+  );
+  const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null);
+  const isHoveredRef = useRef(false);
+  isHoveredRef.current = isHovered;
+
+  const handleChangeMotionMode = (nextMode: FloatingMotionMode) => {
+    setMotionMode(nextMode);
+    try {
+      window.localStorage.setItem(FLOAT_MOTION_STORAGE_KEY, nextMode);
+    } catch {
+      // ignore
+    }
+    const bounds = getViewportBounds();
+    const cur = motionStateRef.current;
+    motionStateRef.current = createFloatingMotionState(cur.x, cur.y, nextMode, bounds);
+  };
+
+  // Keep position clamped on resize and reset patrol anchor smoothly when opening
+  useEffect(() => {
+    if (timer.floatMode !== 'in-app') return;
+
+    const bounds = getViewportBounds();
+    const clamped = clampFloatingPosition(motionStateRef.current.x, motionStateRef.current.y, bounds);
+    motionStateRef.current = createFloatingMotionState(clamped.x, clamped.y, motionMode, bounds);
+    setPosition(clamped);
+
+    const handleResize = () => {
+      const nextBounds = getViewportBounds();
+      const nextPos = clampFloatingPosition(motionStateRef.current.x, motionStateRef.current.y, nextBounds);
+      motionStateRef.current = {
+        ...motionStateRef.current,
+        x: nextPos.x,
+        y: nextPos.y,
+      };
+      setPosition(nextPos);
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [timer.floatMode, motionMode]);
+
+  // Smooth vertical & horizontal line patrol animation
+  useEffect(() => {
+    if (timer.floatMode !== 'in-app' || motionMode === 'pinned') return;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      if (!dragOffsetRef.current && !isHoveredRef.current) {
+        const bounds = getViewportBounds();
+        const nextState = stepFloatingMotion(motionStateRef.current, dt, bounds, 92);
+        motionStateRef.current = nextState;
+        setPosition({
+          x: Math.round(nextState.x * 10) / 10,
+          y: Math.round(nextState.y * 10) / 10,
+        });
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [timer.floatMode, motionMode]);
+
+  // Drag anywhere via header bar and resume orthogonal patrol from dropped coordinates
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       if (!dragOffsetRef.current) return;
-      const widgetW = 292;
-      const widgetH = 176;
-      const nextX = Math.max(
-        12,
-        Math.min(window.innerWidth - widgetW - 12, e.clientX - dragOffsetRef.current.dx)
+      const bounds = getViewportBounds();
+      const nextPos = clampFloatingPosition(
+        e.clientX - dragOffsetRef.current.dx,
+        e.clientY - dragOffsetRef.current.dy,
+        bounds
       );
-      const nextY = Math.max(
-        12,
-        Math.min(window.innerHeight - widgetH - 12, e.clientY - dragOffsetRef.current.dy)
-      );
-      setPosition({ x: nextX, y: nextY });
+      motionStateRef.current = {
+        ...motionStateRef.current,
+        x: nextPos.x,
+        y: nextPos.y,
+      };
+      setPosition(nextPos);
     };
 
     const handlePointerUp = () => {
+      if (!dragOffsetRef.current) return;
       dragOffsetRef.current = null;
+      const bounds = getViewportBounds();
+      motionStateRef.current = createFloatingMotionState(
+        motionStateRef.current.x,
+        motionStateRef.current.y,
+        motionMode,
+        bounds
+      );
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -278,7 +508,7 @@ export const FloatingMiniWindow: React.FC<FloatingMiniWindowProps> = ({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, []);
+  }, [motionMode]);
 
   const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.parentElement?.getBoundingClientRect();
@@ -287,14 +517,23 @@ export const FloatingMiniWindow: React.FC<FloatingMiniWindowProps> = ({
       dx: e.clientX - rect.left,
       dy: e.clientY - rect.top,
     };
-    if (!position) {
-      setPosition({ x: rect.left, y: rect.top });
-    }
+    motionStateRef.current = {
+      ...motionStateRef.current,
+      x: rect.left,
+      y: rect.top,
+    };
+    setPosition({ x: rect.left, y: rect.top });
   };
 
   if (timer.floatMode === 'doc-pip' && timer.pipWindow) {
     return createPortal(
-      <MiniWindowContent timer={timer} isDocPiP />,
+      <MiniWindowContent
+        timer={timer}
+        skinId={skinId}
+        isDocPiP
+        motionMode={motionMode}
+        onChangeMotionMode={handleChangeMotionMode}
+      />,
       timer.pipWindow.document.body
     );
   }
@@ -304,16 +543,20 @@ export const FloatingMiniWindow: React.FC<FloatingMiniWindowProps> = ({
       <div
         role="region"
         aria-label="Floating focus timer"
+        onPointerEnter={() => setIsHovered(true)}
+        onPointerLeave={() => setIsHovered(false)}
         className="fixed z-40"
-        style={
-          position
-            ? { left: `${position.x}px`, top: `${position.y}px` }
-            : { right: '20px', bottom: '20px' }
-        }
+        style={{
+          left: `${position.x}px`,
+          top: `${position.y}px`,
+        }}
       >
         <MiniWindowContent
           timer={timer}
+          skinId={skinId}
           isDocPiP={false}
+          motionMode={motionMode}
+          onChangeMotionMode={handleChangeMotionMode}
           onJumpToFocus={onJumpToFocus}
           onPointerDownHeader={handleHeaderPointerDown}
         />

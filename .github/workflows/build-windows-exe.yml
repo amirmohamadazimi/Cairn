@@ -1,0 +1,56 @@
+name: Build Windows Desktop (.exe)
+
+on:
+  push:
+    branches: ['main', 'master']
+    paths:
+      - 'src/**'
+      - 'desktop/**'
+      - 'public/**'
+      - 'package.json'
+      - 'vite.config.ts'
+      - '.github/workflows/build-windows-exe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install web dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build Cairn web bundle
+        run: npm run build
+
+      - name: Prepare desktop bundle
+        shell: pwsh
+        run: |
+          if (Test-Path desktop/dist) { Remove-Item -Recurse -Force desktop/dist }
+          Copy-Item -Recurse dist desktop/dist
+          Copy-Item public/pwa-512x512.png desktop/icon.png
+
+      - name: Install desktop dependencies & build Windows .exe
+        working-directory: desktop
+        run: |
+          npm install
+          npm run dist:win
+
+      - name: Upload Windows .exe installers as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cairn-Windows-Installer
+          path: |
+            desktop/release/Cairn-Portable.exe
+            desktop/release/Cairn-Setup.exe
+          if-no-files-found: error

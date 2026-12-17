@@ -1,5 +1,6 @@
 import React from 'react';
-import type { CelestialType, FocusSession } from '../types/focus';
+import type { CelestialSkinId, CelestialType, FocusSession } from '../types/focus';
+import { getCelestialSkin, type CelestialSkinDefinition } from '../utils/celestialSkins';
 import { CELESTIAL_CATALOG } from '../utils/focusEngine';
 
 function hashString(input: string): number {
@@ -50,6 +51,7 @@ interface RenderBodyProps {
   cy: number;
   scale: number;
   uid: string;
+  skin: CelestialSkinDefinition;
   animate?: boolean;
   floatDelay?: number;
 }
@@ -60,6 +62,7 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({
   cy,
   scale,
   uid,
+  skin,
   animate = true,
   floatDelay = 0,
 }) => {
@@ -130,21 +133,32 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({
                   y1={ray.y1.toFixed(1)}
                   x2={ray.x2.toFixed(1)}
                   y2={ray.y2.toFixed(1)}
-                  stroke="#FDBA74"
+                  stroke={i % 2 === 0 ? skin.sun.rayA : skin.sun.rayB}
                   strokeWidth={Math.max(1, 1.5 * scale)}
                   strokeLinecap="round"
-                  opacity={i % 2 === 0 ? 0.92 : 0.58}
+                  opacity={i % 2 === 0 ? 0.92 : 0.62}
                 />
               ))}
             </g>
-            <circle r={r} fill={`url(#${uid}-fill-sun)`} />
-            <circle
-              cx={(-r * 0.25).toFixed(1)}
-              cy={(-r * 0.25).toFixed(1)}
-              r={r * 0.42}
-              fill="#FEF9C3"
-              opacity="0.55"
-            />
+            {skin.sun.eclipseCore ? (
+              <circle
+                r={r}
+                fill={skin.sun.core}
+                stroke={skin.sun.edge}
+                strokeWidth={Math.max(1.2, 1.8 * scale)}
+              />
+            ) : (
+              <>
+                <circle r={r} fill={`url(#${uid}-fill-sun)`} />
+                <circle
+                  cx={(-r * 0.25).toFixed(1)}
+                  cy={(-r * 0.25).toFixed(1)}
+                  r={r * 0.42}
+                  fill={skin.sun.core}
+                  opacity="0.55"
+                />
+              </>
+            )}
           </g>
         </g>
       );
@@ -171,34 +185,25 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({
               rx={r * 1.65}
               ry={r * 0.36}
               fill="none"
-              stroke="#FDE68A"
+              stroke={skin.jupiter.ring}
               strokeWidth={Math.max(0.8, 1.1 * scale)}
-              opacity="0.42"
+              opacity="0.58"
               transform="rotate(-16)"
             />
             {/* Gas giant sphere with curved atmospheric bands */}
             <circle r={r} fill={`url(#${uid}-fill-jupiter)`} />
             <g clipPath={`url(#${clipId})`} transform="rotate(-14)">
-              <rect x={-r * 1.2} y={-r * 0.72} width={r * 2.4} height={r * 0.24} fill="#FEF3C7" opacity="0.6" />
-              <rect x={-r * 1.2} y={-r * 0.34} width={r * 2.4} height={r * 0.26} fill="#C2410C" opacity="0.58" />
-              <rect x={-r * 1.2} y={-r * 0.02} width={r * 2.4} height={r * 0.22} fill="#FDE68A" opacity="0.52" />
-              <rect x={-r * 1.2} y={r * 0.26} width={r * 2.4} height={r * 0.26} fill="#9A3412" opacity="0.52" />
-              <rect x={-r * 1.2} y={r * 0.58} width={r * 2.4} height={r * 0.22} fill="#FDBA74" opacity="0.45" />
+              <rect x={-r * 1.2} y={-r * 0.72} width={r * 2.4} height={r * 0.24} fill={skin.jupiter.bands[0]} />
+              <rect x={-r * 1.2} y={-r * 0.34} width={r * 2.4} height={r * 0.26} fill={skin.jupiter.bands[1]} />
+              <rect x={-r * 1.2} y={-r * 0.02} width={r * 2.4} height={r * 0.22} fill={skin.jupiter.bands[2]} />
+              <rect x={-r * 1.2} y={r * 0.26} width={r * 2.4} height={r * 0.26} fill={skin.jupiter.bands[3]} />
+              <rect x={-r * 1.2} y={r * 0.58} width={r * 2.4} height={r * 0.22} fill={skin.jupiter.bands[4]} />
               <ellipse
                 cx={r * 0.26}
                 cy={r * 0.35}
                 rx={r * 0.26}
                 ry={r * 0.14}
-                fill="#DC2626"
-                opacity="0.82"
-              />
-              <ellipse
-                cx={r * 0.24}
-                cy={r * 0.34}
-                rx={r * 0.14}
-                ry={r * 0.07}
-                fill="#FCA5A5"
-                opacity="0.55"
+                fill={skin.jupiter.spot}
               />
               <circle cx={r * 0.45} cy={r * 0.2} r={r * 1.06} fill="#0F172A" opacity="0.24" />
             </g>
@@ -209,14 +214,14 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({
                   cx={(r * 1.56).toFixed(1)}
                   cy="0"
                   r={Math.max(1.6, 2.3 * scale)}
-                  fill="#FEF3C7"
+                  fill={skin.jupiter.moonA}
                   opacity="0.95"
                 />
                 <circle
                   cx={(-r * 1.32).toFixed(1)}
                   cy={(r * 0.18).toFixed(1)}
                   r={Math.max(1.1, 1.5 * scale)}
-                  fill="#93C5FD"
+                  fill={skin.jupiter.moonB}
                   opacity="0.75"
                 />
               </g>
@@ -244,8 +249,7 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({
                 cy={(r * 0.12).toFixed(1)}
                 rx={r * 0.96}
                 ry={r * 0.56}
-                fill="#2DD4BF"
-                opacity="0.3"
+                fill={skin.nebula.cloudA}
                 transform="rotate(22)"
               />
               <ellipse
@@ -253,35 +257,33 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({
                 cy={(-r * 0.14).toFixed(1)}
                 rx={r * 0.9}
                 ry={r * 0.5}
-                fill="#C084FC"
-                opacity="0.34"
+                fill={skin.nebula.cloudB}
                 transform="rotate(-32)"
               />
               <path
                 d={`M ${(-r * 1.05).toFixed(1)} ${(r * 0.35).toFixed(1)} C ${(-r * 0.35).toFixed(1)} ${(-r * 0.65).toFixed(1)}, ${(r * 0.35).toFixed(1)} ${(r * 0.65).toFixed(1)}, ${(r * 1.05).toFixed(1)} ${(-r * 0.35).toFixed(1)}`}
                 fill="none"
-                stroke="#A5F3FC"
+                stroke={skin.nebula.filament}
                 strokeWidth={Math.max(1, 1.4 * scale)}
                 strokeLinecap="round"
-                opacity="0.72"
               />
             </g>
             <circle
               cx={(-r * 0.16).toFixed(1)}
               cy={(-r * 0.06).toFixed(1)}
               r={3.2 * scale}
-              fill="#FFFFFF"
+              fill={skin.nebula.starA}
               className={animate ? 'cosmos-twinkle' : ''}
             />
             <circle
               cx={(r * 0.28).toFixed(1)}
               cy={(r * 0.16).toFixed(1)}
               r={2.1 * scale}
-              fill="#E0E7FF"
+              fill={skin.nebula.starB}
               className={animate ? 'cosmos-twinkle' : ''}
               style={animate ? { animationDelay: '1.2s' } : undefined}
             />
-            <circle cx={(-r * 0.58).toFixed(1)} cy={(r * 0.24).toFixed(1)} r={1.3 * scale} fill="#99F6E4" />
+            <circle cx={(-r * 0.58).toFixed(1)} cy={(r * 0.24).toFixed(1)} r={1.3 * scale} fill={skin.nebula.starB} />
           </g>
         </g>
       );
@@ -292,66 +294,58 @@ const CelestialBodyGlyph: React.FC<RenderBodyProps> = ({
       return (
         <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
           <g className={animate ? 'cosmos-float' : ''} style={floatStyle}>
-            {/* Breathing gravitational lensing aura */}
             <circle
               r={r * 1.7}
               fill={`url(#${uid}-glow-wormhole)`}
               className={animate ? 'cosmos-breathe' : ''}
             />
-            {/* Counter-rotating accretion rings & spiral arms */}
             <g className={animate ? 'cosmos-spin-medium' : ''}>
               <ellipse
                 rx={r * 1.38}
                 ry={r * 0.54}
                 fill="none"
-                stroke="#38BDF8"
+                stroke={skin.wormhole.diskPrimary}
                 strokeWidth={Math.max(1, 1.6 * scale)}
-                opacity="0.82"
                 transform="rotate(-22)"
               />
               <path
                 d={`M ${(-r * 1.15).toFixed(1)} ${(r * 0.18).toFixed(1)} A ${(r * 1.15).toFixed(1)} ${(r * 0.65).toFixed(1)} -20 0 1 ${(r * 0.95).toFixed(1)} ${(-r * 0.38).toFixed(1)}`}
                 fill="none"
-                stroke="#FDE68A"
+                stroke={skin.wormhole.diskAccent}
                 strokeWidth={Math.max(0.9, 1.3 * scale)}
                 strokeLinecap="round"
-                opacity="0.9"
               />
-              <circle cx={(-r * 1.18).toFixed(1)} cy={(-r * 0.36).toFixed(1)} r={1.7 * scale} fill="#FEF08A" />
+              <circle cx={(-r * 1.18).toFixed(1)} cy={(-r * 0.36).toFixed(1)} r={1.7 * scale} fill={skin.wormhole.diskAccent} />
             </g>
             <g className={animate ? 'cosmos-spin-reverse' : ''}>
               <ellipse
                 rx={r * 1.14}
                 ry={r * 0.44}
                 fill="none"
-                stroke="#C084FC"
+                stroke={skin.wormhole.diskSecondary}
                 strokeWidth={Math.max(0.9, 1.35 * scale)}
-                opacity="0.76"
                 transform="rotate(24)"
               />
               <path
                 d={`M ${(r * 1.15).toFixed(1)} ${(-r * 0.14).toFixed(1)} A ${(r * 1.1).toFixed(1)} ${(r * 0.62).toFixed(1)} -20 0 1 ${(-r * 0.92).toFixed(1)} ${(r * 0.4).toFixed(1)}`}
                 fill="none"
-                stroke="#7DD3FC"
+                stroke={skin.wormhole.diskPrimary}
                 strokeWidth={Math.max(0.9, 1.3 * scale)}
                 strokeLinecap="round"
-                opacity="0.86"
               />
-              <circle cx={(r * 1.12).toFixed(1)} cy={(r * 0.44).toFixed(1)} r={1.5 * scale} fill="#7DD3FC" />
+              <circle cx={(r * 1.12).toFixed(1)} cy={(r * 0.44).toFixed(1)} r={1.5 * scale} fill={skin.wormhole.horizonRing} />
             </g>
-            {/* Photon ring & dark singularity */}
             <circle
               r={r * 0.55}
-              fill="#020617"
-              stroke="#E0F2FE"
+              fill={skin.wormhole.horizonFill}
+              stroke={skin.wormhole.horizonRing}
               strokeWidth={Math.max(1.2, 1.8 * scale)}
             />
             <circle
               r={r * 0.37}
               fill="none"
-              stroke="#A855F7"
+              stroke={skin.wormhole.innerRing}
               strokeWidth={Math.max(0.7, 1 * scale)}
-              opacity="0.8"
             />
           </g>
         </g>
@@ -390,6 +384,7 @@ interface SkyIllustrationProps {
     progress: number; // 0..1
     isRunning: boolean;
   } | null;
+  skinId?: CelestialSkinId;
   compact?: boolean;
   className?: string;
 }
@@ -399,9 +394,11 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
   selectedSessionId,
   onSelectSession,
   activePreview = null,
+  skinId = 'observatory',
   compact = false,
   className = '',
 }) => {
+  const skin = getCelestialSkin(skinId);
   const completed = [...sessions]
     .filter((s) => s.status === 'completed')
     .sort((a, b) => a.startedAtMs - b.startedAtMs);
@@ -450,56 +447,56 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
     >
       <defs>
         <radialGradient id={`${uid}-sky-bg`} cx="50%" cy="32%" r="78%">
-          <stop offset="0%" stopColor="#172546" />
-          <stop offset="58%" stopColor="#0E172E" />
-          <stop offset="100%" stopColor="#080D1B" />
+          <stop offset="0%" stopColor={skin.sky.center} />
+          <stop offset="58%" stopColor={skin.sky.mid} />
+          <stop offset="100%" stopColor={skin.sky.edge} />
         </radialGradient>
 
         <radialGradient id={`${uid}-glow-star`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.55" />
-          <stop offset="100%" stopColor="#FEF08A" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.star.dark} stopOpacity="0.58" />
+          <stop offset="100%" stopColor={skin.star.dark} stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`${uid}-fill-star`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FEFCE8" />
-          <stop offset="100%" stopColor="#FBBF24" />
+          <stop offset="0%" stopColor={skin.star.light} />
+          <stop offset="100%" stopColor={skin.star.dark} />
         </linearGradient>
 
         <radialGradient id={`${uid}-glow-sun`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#FB923C" stopOpacity="0.62" />
-          <stop offset="55%" stopColor="#F59E0B" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.sun.mid} stopOpacity="0.62" />
+          <stop offset="55%" stopColor={skin.sun.edge} stopOpacity="0.18" />
+          <stop offset="100%" stopColor={skin.sun.edge} stopOpacity="0" />
         </radialGradient>
         <radialGradient id={`${uid}-fill-sun`} cx="35%" cy="35%" r="70%">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="55%" stopColor="#FB923C" />
-          <stop offset="100%" stopColor="#EA580C" />
+          <stop offset="0%" stopColor={skin.sun.core} />
+          <stop offset="55%" stopColor={skin.sun.mid} />
+          <stop offset="100%" stopColor={skin.sun.edge} />
         </radialGradient>
 
         <radialGradient id={`${uid}-glow-jupiter`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.34" />
-          <stop offset="100%" stopColor="#FDE68A" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.jupiter.gradTop} stopOpacity="0.34" />
+          <stop offset="100%" stopColor={skin.jupiter.gradTop} stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`${uid}-fill-jupiter`} x1="20%" y1="10%" x2="80%" y2="90%">
-          <stop offset="0%" stopColor="#FEF3C7" />
-          <stop offset="50%" stopColor="#E6A96B" />
-          <stop offset="100%" stopColor="#9A3412" />
+          <stop offset="0%" stopColor={skin.jupiter.gradTop} />
+          <stop offset="50%" stopColor={skin.jupiter.gradMid} />
+          <stop offset="100%" stopColor={skin.jupiter.gradBottom} />
         </linearGradient>
 
         <radialGradient id={`${uid}-glow-nebula`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#818CF8" stopOpacity="0.58" />
-          <stop offset="55%" stopColor="#2DD4BF" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#1E1B4B" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.nebula.starB} stopOpacity="0.52" />
+          <stop offset="55%" stopColor={skin.sky.accent} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={skin.sky.edge} stopOpacity="0" />
         </radialGradient>
 
         <radialGradient id={`${uid}-glow-wormhole`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#A855F7" stopOpacity="0.68" />
-          <stop offset="48%" stopColor="#38BDF8" stopOpacity="0.32" />
-          <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.wormhole.diskSecondary} stopOpacity="0.68" />
+          <stop offset="48%" stopColor={skin.wormhole.diskPrimary} stopOpacity="0.32" />
+          <stop offset="100%" stopColor={skin.wormhole.diskPrimary} stopOpacity="0" />
         </radialGradient>
 
         <linearGradient id={`${uid}-fill-meteor`} x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#94A3B8" stopOpacity="0" />
-          <stop offset="100%" stopColor="#E2E8F0" stopOpacity="0.85" />
+          <stop offset="100%" stopColor={skin.meteor.head} stopOpacity="0.88" />
         </linearGradient>
       </defs>
 
@@ -638,6 +635,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
               cy={my}
               scale={compact ? 0.6 : 0.9}
               uid={uid}
+              skin={skin}
               animate={!compact}
             />
           </g>
@@ -681,7 +679,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
                 cy={item.cy}
                 r={27 * item.scale}
                 fill="none"
-                stroke="#5EEAD4"
+                stroke={skin.sky.accent}
                 strokeWidth="1.2"
                 strokeDasharray="3 3"
                 opacity="0.85"
@@ -694,6 +692,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
               cy={item.cy}
               scale={item.scale}
               uid={uid}
+              skin={skin}
               animate
               floatDelay={item.floatDelay}
             />
@@ -719,7 +718,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
             cy={previewCy}
             r={previewRadius}
             fill="none"
-            stroke="#5EEAD4"
+            stroke={skin.sky.accent}
             strokeWidth="1.8"
             strokeLinecap="round"
             strokeDasharray={previewCirc}
@@ -733,6 +732,7 @@ export const SkyIllustration: React.FC<SkyIllustrationProps> = ({
               cy={previewCy}
               scale={(compact ? 0.55 : 0.86) * (0.74 + activePreview.progress * 0.26)}
               uid={uid}
+              skin={skin}
               animate={activePreview.isRunning}
             />
           </g>
@@ -746,12 +746,15 @@ export const CelestialSwatch: React.FC<{
   type: CelestialType;
   size?: number;
   animate?: boolean;
+  skinId?: CelestialSkinId;
 }> = ({
   type,
   size = 24,
   animate = false,
+  skinId = 'observatory',
 }) => {
   const uid = React.useId().replace(/:/g, '');
+  const skin = getCelestialSkin(skinId);
   return (
     <svg
       width={size}
@@ -762,46 +765,46 @@ export const CelestialSwatch: React.FC<{
     >
       <defs>
         <radialGradient id={`${uid}-glow-star`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.55" />
-          <stop offset="100%" stopColor="#FEF08A" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.star.dark} stopOpacity="0.55" />
+          <stop offset="100%" stopColor={skin.star.dark} stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`${uid}-fill-star`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FEFCE8" />
-          <stop offset="100%" stopColor="#FBBF24" />
+          <stop offset="0%" stopColor={skin.star.light} />
+          <stop offset="100%" stopColor={skin.star.dark} />
         </linearGradient>
         <radialGradient id={`${uid}-glow-sun`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#FB923C" stopOpacity="0.6" />
-          <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.sun.mid} stopOpacity="0.6" />
+          <stop offset="100%" stopColor={skin.sun.edge} stopOpacity="0" />
         </radialGradient>
         <radialGradient id={`${uid}-fill-sun`} cx="35%" cy="35%" r="70%">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="55%" stopColor="#FB923C" />
-          <stop offset="100%" stopColor="#EA580C" />
+          <stop offset="0%" stopColor={skin.sun.core} />
+          <stop offset="55%" stopColor={skin.sun.mid} />
+          <stop offset="100%" stopColor={skin.sun.edge} />
         </radialGradient>
         <radialGradient id={`${uid}-glow-jupiter`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.35" />
-          <stop offset="100%" stopColor="#FDE68A" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.jupiter.gradTop} stopOpacity="0.35" />
+          <stop offset="100%" stopColor={skin.jupiter.gradTop} stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`${uid}-fill-jupiter`} x1="20%" y1="10%" x2="80%" y2="90%">
-          <stop offset="0%" stopColor="#FEF3C7" />
-          <stop offset="50%" stopColor="#E6A96B" />
-          <stop offset="100%" stopColor="#9A3412" />
+          <stop offset="0%" stopColor={skin.jupiter.gradTop} />
+          <stop offset="50%" stopColor={skin.jupiter.gradMid} />
+          <stop offset="100%" stopColor={skin.jupiter.gradBottom} />
         </linearGradient>
         <radialGradient id={`${uid}-glow-nebula`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#818CF8" stopOpacity="0.6" />
-          <stop offset="100%" stopColor="#1E1B4B" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.nebula.starB} stopOpacity="0.6" />
+          <stop offset="100%" stopColor={skin.sky.edge} stopOpacity="0" />
         </radialGradient>
         <radialGradient id={`${uid}-glow-wormhole`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#A855F7" stopOpacity="0.68" />
-          <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0" />
+          <stop offset="0%" stopColor={skin.wormhole.diskSecondary} stopOpacity="0.68" />
+          <stop offset="100%" stopColor={skin.wormhole.diskPrimary} stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`${uid}-fill-meteor`} x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#94A3B8" stopOpacity="0" />
-          <stop offset="100%" stopColor="#E2E8F0" stopOpacity="0.9" />
+          <stop offset="100%" stopColor={skin.meteor.head} stopOpacity="0.9" />
         </linearGradient>
       </defs>
-      <rect width="44" height="44" rx="8" fill="#0F172A" />
-      <CelestialBodyGlyph type={type} cx={22} cy={22} scale={0.76} uid={uid} animate={animate} />
+      <rect width="44" height="44" rx="8" fill={skin.sky.mid} />
+      <CelestialBodyGlyph type={type} cx={22} cy={22} scale={0.76} uid={uid} skin={skin} animate={animate} />
     </svg>
   );
 };

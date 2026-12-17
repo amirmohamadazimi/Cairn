@@ -1,0 +1,44 @@
+{
+  "name": "cairn-desktop",
+  "version": "1.0.0",
+  "description": "Cairn desktop focus tracker and celestial observatory",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.cairn.observatory",
+    "productName": "Cairn",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "dist/**/*",
+      "icon.png"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ],
+      "icon": "icon.png",
+      "artifactName": "Cairn-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Cairn-Portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "Cairn-Setup.exe"
+    }
+  }
+}

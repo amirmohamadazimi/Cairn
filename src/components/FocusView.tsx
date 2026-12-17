@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Coffee,
+  Flame,
   Orbit,
+  Palette,
   Pause,
   PictureInPicture2,
   Play,
@@ -18,7 +20,14 @@ import {
 import type { FocusTimerController } from '../hooks/useFocusTimer';
 import { POMODORO_PRESETS } from '../hooks/useFocusTimer';
 import type { GoogleTasksState } from '../hooks/useGoogleTasks';
-import type { DailyGoalItem, FocusSession, FocusTag, SessionDraftInput } from '../types/focus';
+import type {
+  CelestialSkinId,
+  DailyGoalItem,
+  FocusSession,
+  FocusTag,
+  SessionDraftInput,
+} from '../types/focus';
+import { CELESTIAL_SKINS, getCelestialSkin } from '../utils/celestialSkins';
 import {
   CELESTIAL_CATALOG,
   determineCelestialType,
@@ -44,6 +53,8 @@ interface FocusViewProps {
   dailyGoalMinutes: number;
   currentStreak: number;
   timer: FocusTimerController;
+  skinId: CelestialSkinId;
+  onChangeSkin: (skinId: CelestialSkinId) => void;
   googleAccessToken: string | null;
   googleTasks: GoogleTasksState;
   onConnectGoogle: () => Promise<void>;
@@ -68,6 +79,8 @@ export const FocusView: React.FC<FocusViewProps> = ({
   dailyGoalMinutes,
   currentStreak,
   timer,
+  skinId,
+  onChangeSkin,
   googleAccessToken,
   googleTasks,
   onConnectGoogle,
@@ -83,10 +96,12 @@ export const FocusView: React.FC<FocusViewProps> = ({
   const todayKey = formatDateKey(new Date());
   const skyRef = useRef<CosmosCanvasHandle | null>(null);
   const taskInputRef = useRef<HTMLInputElement | null>(null);
+  const skinMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Interactive physics toggles
+  // Interactive physics & skin controls
   const [gravityEnabled, setGravityEnabled] = useState(true);
   const [showTrails, setShowTrails] = useState(true);
+  const [showSkinMenu, setShowSkinMenu] = useState(false);
 
   // Selected celestial body in the sky
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
@@ -143,6 +158,17 @@ export const FocusView: React.FC<FocusViewProps> = ({
       setSelectedSessionId(timer.lastLoggedSessionId);
     }
   }, [timer.lastLoggedSessionId]);
+
+  useEffect(() => {
+    if (!showSkinMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (skinMenuRef.current && !skinMenuRef.current.contains(e.target as Node)) {
+        setShowSkinMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [showSkinMenu]);
 
   const handleCreateInlineTag = async () => {
     const clean = sanitizeTagName(newTagInput);
@@ -208,11 +234,11 @@ export const FocusView: React.FC<FocusViewProps> = ({
   const miniRingOffset = miniRingCirc * (1 - timer.progressRatio);
 
   return (
-    <div className="space-y-8 pb-12">
+    <div className="space-y-8 pb-12 min-w-0">
       {/* FULL-PAGE MONUMENTAL COSMIC PHYSICS SKY STAGE */}
       <section
         aria-label="Interactive cosmic observatory sky"
-        className="relative w-full min-h-[730px] sm:min-h-[580px] h-[calc(100vh-4rem)] max-h-[840px] bg-[#050914] border-b border-slate-800/80 overflow-hidden"
+        className="relative w-full min-h-[760px] sm:min-h-[580px] h-[calc(100vh-4rem)] max-h-[840px] bg-[#050914] border-b border-slate-800/80 overflow-hidden"
       >
         {/* Live 2D Newtonian Physics Cosmos Canvas */}
         <CosmosCanvas
@@ -223,6 +249,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
           gravityEnabled={gravityEnabled}
           showTrails={showTrails}
           phase={timer.phase}
+          skinId={skinId}
           activePreview={
             timer.timerState !== 'idle'
               ? {
@@ -234,149 +261,239 @@ export const FocusView: React.FC<FocusViewProps> = ({
           }
         />
 
-        {/* Top-Left Minimal Observatory Telemetry Strip */}
-        <div className="pointer-events-none absolute top-4 left-4 right-4 sm:right-auto z-10 flex flex-col gap-2 max-w-md">
-          <div className="pointer-events-auto inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 rounded-xl bg-slate-950/65 backdrop-blur-md border border-slate-700/50 text-xs text-slate-200">
-            <span className="font-display font-semibold text-white">Today&apos;s Sky</span>
-            <span aria-hidden="true" className="text-slate-600">
-              ·
-            </span>
-            <span className="font-mono tabular-nums text-teal-300 font-medium">
-              {formatMinutes(todayCompletedMinutes)} / {formatMinutes(dailyGoalMinutes)}
-            </span>
-            <span aria-hidden="true" className="text-slate-600">
-              ·
-            </span>
-            <span className="font-mono tabular-nums text-slate-300">
-              {todayObjectCount} {todayObjectCount === 1 ? 'body' : 'bodies'}
-            </span>
-            <span aria-hidden="true" className="text-slate-600">
-              ·
-            </span>
-            <span className="font-mono tabular-nums text-slate-300">{currentStreak}d streak</span>
-            {todayGoals.length > 0 && (
-              <>
-                <span aria-hidden="true" className="text-slate-600">
-                  ·
-                </span>
-                <span className="font-mono tabular-nums text-amber-300">
-                  {completedTodayGoals}/{todayGoals.length} goals
-                </span>
-              </>
+        {/* Top Observatory HUD Row: Left Telemetry + Right Physics/Skins/Float Controls */}
+        <div className="pointer-events-none absolute top-4 left-4 right-4 z-20 flex items-start justify-between gap-2">
+          <div className="flex flex-col gap-2 min-w-0 max-w-md">
+            <div className="pointer-events-auto inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950/82 border border-slate-700/60 text-xs text-slate-200">
+              <span className="font-display font-semibold text-white">Today&apos;s Sky</span>
+              <span aria-hidden="true" className="text-slate-600">
+                ·
+              </span>
+              <span className="font-mono tabular-nums text-teal-300 font-medium">
+                {formatMinutes(todayCompletedMinutes)} / {formatMinutes(dailyGoalMinutes)}
+              </span>
+              <span aria-hidden="true" className="text-slate-600">
+                ·
+              </span>
+              <span className="font-mono tabular-nums text-slate-300">
+                {todayObjectCount} {todayObjectCount === 1 ? 'body' : 'bodies'}
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline text-slate-600">
+                ·
+              </span>
+              <span className="hidden sm:inline font-mono tabular-nums text-slate-300">
+                {currentStreak}d streak
+              </span>
+              {todayGoals.length > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                  <span className="font-mono tabular-nums text-amber-300">
+                    {completedTodayGoals}/{todayGoals.length} goals
+                  </span>
+                </>
+              )}
+            </div>
+
+            {selectedSession ? (
+              <div className="pointer-events-auto inline-flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-slate-950/88 border border-teal-500/35 text-xs text-slate-200 max-w-sm">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <CelestialSwatch type={selectedSession.celestialType} size={22} skinId={skinId} />
+                  <div className="min-w-0">
+                    <p className="font-medium text-white truncate">{selectedSession.taskTitle}</p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {CELESTIAL_CATALOG[selectedSession.celestialType].name} ·{' '}
+                      {selectedSession.tags.join(' · ')}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono tabular-nums font-medium text-teal-300">
+                    {formatMinutes(selectedSession.durationMinutes)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Clear selected object"
+                    onClick={() => setSelectedSessionId(null)}
+                    className="p-0.5 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="hidden sm:block text-[11px] text-slate-400/90 px-1">
+                Drag &amp; fling any star, sun, Jupiter, or wormhole to slingshot it through gravity
+              </p>
             )}
           </div>
 
-          {selectedSession ? (
-            <div className="pointer-events-auto inline-flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-slate-950/75 backdrop-blur-md border border-teal-500/35 text-xs text-slate-200 max-w-sm">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <CelestialSwatch type={selectedSession.celestialType} size={22} />
-                <div className="min-w-0">
-                  <p className="font-medium text-white truncate">{selectedSession.taskTitle}</p>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    {CELESTIAL_CATALOG[selectedSession.celestialType].name} ·{' '}
-                    {selectedSession.tags.join(' · ')}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono tabular-nums font-medium text-teal-300">
-                  {formatMinutes(selectedSession.durationMinutes)}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Clear selected object"
-                  onClick={() => setSelectedSessionId(null)}
-                  className="p-0.5 text-slate-400 hover:text-white"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
+          <div
+            ref={skinMenuRef}
+            className="pointer-events-auto flex flex-col items-end gap-2 shrink-0"
+          >
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-950/82 border border-slate-700/60">
+              <button
+                type="button"
+                onClick={() => setGravityEnabled((g) => !g)}
+                aria-pressed={gravityEnabled}
+                title="Toggle Newtonian gravitational attraction between celestial objects"
+                className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  gravityEnabled
+                    ? 'bg-teal-500/20 text-teal-200 border border-teal-400/30'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                }`}
+              >
+                <Orbit className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Gravity</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowTrails((t) => !t)}
+                aria-pressed={showTrails}
+                title="Toggle glowing orbital trajectory trails"
+                className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  showTrails
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Trails</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => skyRef.current?.launchComet()}
+                title="Launch a passing comet across your gravitational field"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Zap className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
+                <span>Comet</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => skyRef.current?.triggerClash()}
+                title="Fling celestial bodies toward each other to collide"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Flame className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span>Clash</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => skyRef.current?.triggerPulse()}
+                title="Emit a gravitational pulse wave"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Radio className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+                <span>Pulse</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowSkinMenu((v) => !v)}
+                aria-expanded={showSkinMenu}
+                aria-haspopup="menu"
+                aria-label="Choose celestial skin theme"
+                title="Choose celestial skin theme"
+                className={`inline-flex items-center gap-1.5 px-2 py-1.5 sm:px-2.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  showSkinMenu
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-200 hover:text-white hover:bg-slate-800/70'
+                }`}
+              >
+                <span
+                  className="w-3 h-3 rounded-full shrink-0 border border-white/30"
+                  style={{
+                    background: `linear-gradient(135deg, ${getCelestialSkin(skinId).previewGradient[0]}, ${getCelestialSkin(skinId).previewGradient[1]})`,
+                  }}
+                  aria-hidden="true"
+                />
+                <Palette className="w-3.5 h-3.5 sm:hidden" aria-hidden="true" />
+                <span className="hidden sm:inline">Skins</span>
+              </button>
+
+              <div className="hidden sm:block w-px h-4 bg-slate-700/70 mx-0.5" aria-hidden="true" />
+
+              <button
+                type="button"
+                onClick={() => void timer.toggleFloatWindow()}
+                aria-pressed={isFloating}
+                title="Open moving floating timer window"
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  isFloating
+                    ? 'bg-white text-slate-950'
+                    : 'text-slate-200 hover:text-white hover:bg-slate-800/70'
+                }`}
+              >
+                <PictureInPicture2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isFloating ? 'Floating' : 'Float window'}</span>
+              </button>
             </div>
-          ) : (
-            <p className="hidden sm:block text-[11px] text-slate-400/90 px-1">
-              Drag &amp; fling any star, sun, Jupiter, or wormhole to slingshot it through gravity
-            </p>
-          )}
-        </div>
 
-        {/* Top-Right Physics & Float Controls */}
-        <div className="absolute top-4 right-4 z-10 hidden sm:flex items-center gap-1.5 p-1 rounded-xl bg-slate-950/65 backdrop-blur-md border border-slate-700/50">
-          <button
-            type="button"
-            onClick={() => setGravityEnabled((g) => !g)}
-            aria-pressed={gravityEnabled}
-            title="Toggle Newtonian gravitational attraction between celestial objects"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-              gravityEnabled
-                ? 'bg-teal-500/20 text-teal-200 border border-teal-400/30'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
-            }`}
-          >
-            <Orbit className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Gravity</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowTrails((t) => !t)}
-            aria-pressed={showTrails}
-            title="Toggle glowing orbital trajectory trails"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-              showTrails
-                ? 'bg-slate-800 text-white'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Trails</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => skyRef.current?.launchComet()}
-            title="Launch a passing comet across your gravitational field"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <Zap className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
-            <span>Comet</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => skyRef.current?.triggerPulse()}
-            title="Emit a gravitational pulse wave"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <Radio className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
-            <span>Pulse</span>
-          </button>
-
-          <div className="w-px h-4 bg-slate-700/70 mx-0.5" aria-hidden="true" />
-
-          <button
-            type="button"
-            onClick={() => void timer.toggleFloatWindow()}
-            aria-pressed={isFloating}
-            title="Pop out a floating mini timer window on desktop"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-              isFloating
-                ? 'bg-white text-slate-950'
-                : 'text-slate-200 hover:text-white hover:bg-slate-800/70'
-            }`}
-          >
-            <PictureInPicture2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{isFloating ? 'Floating' : 'Float window'}</span>
-          </button>
+            {showSkinMenu && (
+              <div
+                role="menu"
+                aria-label="Celestial skin selector"
+                className="w-64 rounded-xl bg-slate-950/95 border border-slate-700/80 shadow-2xl p-2 space-y-1"
+              >
+                <div className="px-2 py-1 text-[11px] font-medium text-slate-400">
+                  Celestial Skins
+                </div>
+                {CELESTIAL_SKINS.map((skin) => {
+                  const selected = skin.id === skinId;
+                  return (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        onChangeSkin(skin.id);
+                        setShowSkinMenu(false);
+                        onNotify(`Switched sky & objects to ${skin.name}`);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                        selected
+                          ? 'bg-slate-800 text-white'
+                          : 'text-slate-300 hover:bg-slate-900 hover:text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-5 h-5 rounded-md shrink-0 border border-white/20"
+                          style={{
+                            background: `linear-gradient(135deg, ${skin.previewGradient[0]}, ${skin.previewGradient[1]})`,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium truncate">{skin.name}</p>
+                          <p className="text-[10px] text-slate-400 truncate">{skin.subtitle}</p>
+                        </div>
+                      </div>
+                      {selected && <Check className="w-3.5 h-3.5 text-teal-300 shrink-0" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Bottom-Center Floating Pomodoro Focus / Rest Command Bar */}
         <div className="absolute bottom-4 left-0 right-0 z-10 px-3 sm:px-6">
           <div
             aria-label="Focus session controls"
-            className={`max-w-4xl mx-auto rounded-2xl backdrop-blur-md border shadow-2xl p-3.5 sm:p-4 space-y-3 transition-colors ${
+            className={`max-w-4xl mx-auto rounded-2xl border shadow-2xl p-3.5 sm:p-4 space-y-3 transition-colors ${
               isRest
-                ? 'bg-[#120E28]/82 border-violet-500/40'
-                : 'bg-slate-950/78 border-slate-700/60'
+                ? 'bg-[#120E28]/90 border-violet-500/40'
+                : 'bg-slate-950/88 border-slate-700/60'
             }`}
           >
             {/* Row 1: Focus/Rest Switch + 50/10 Pomodoro Presets + Projected Celestial */}
@@ -428,6 +545,14 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     className="p-1.5 rounded-lg bg-slate-800/90 text-teal-300"
                   >
                     <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => skyRef.current?.triggerClash()}
+                    aria-label="Trigger celestial collision clash"
+                    className="p-1.5 rounded-lg bg-slate-800/90 text-amber-300"
+                  >
+                    <Flame className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -492,7 +617,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
 
                 {!isRest ? (
                   <div className="inline-flex items-center gap-1.5 text-slate-300">
-                    <CelestialSwatch type={timer.projectedCelestialType} size={20} />
+                    <CelestialSwatch type={timer.projectedCelestialType} size={20} skinId={skinId} />
                     <span className="whitespace-nowrap">Earns {projectedCelestial.name}</span>
                   </div>
                 ) : (
@@ -917,7 +1042,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     </button>
                   ))}
                   <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 ml-2">
-                    <CelestialSwatch type={quickCelestialType} size={18} />
+                    <CelestialSwatch type={quickCelestialType} size={18} skinId={skinId} />
                     <span>{CELESTIAL_CATALOG[quickCelestialType].name}</span>
                   </span>
                 </div>
@@ -948,90 +1073,150 @@ export const FocusView: React.FC<FocusViewProps> = ({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    <th className="py-3 px-6">Task</th>
-                    <th className="py-3 px-4">Tags</th>
-                    <th className="py-3 px-4">Sky Object</th>
-                    <th className="py-3 px-4 text-right">Time</th>
-                    <th className="py-3 px-4 text-right">Duration</th>
-                    <th className="py-3 px-6 text-right">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
-                  {todaySessions.map((session) => {
-                    const celestial = CELESTIAL_CATALOG[session.celestialType];
-                    const isSelected = selectedSessionId === session.id;
-                    return (
-                      <tr
-                        key={session.id}
-                        onClick={() => setSelectedSessionId(session.id)}
-                        className={`cursor-pointer transition-colors ${
-                          isSelected
-                            ? 'bg-slate-50 dark:bg-slate-800/60'
-                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
-                        }`}
-                      >
-                        <td className="py-3 px-6 font-medium text-slate-900 dark:text-slate-100 max-w-xs truncate">
+            <>
+              {/* Mobile stacked card list */}
+              <ul className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+                {todaySessions.map((session) => {
+                  const celestial = CELESTIAL_CATALOG[session.celestialType];
+                  const isSelected = selectedSessionId === session.id;
+                  return (
+                    <li
+                      key={session.id}
+                      onClick={() => setSelectedSessionId(session.id)}
+                      className={`px-4 py-3 flex items-start justify-between gap-3 transition-colors ${
+                        isSelected
+                          ? 'bg-slate-50 dark:bg-slate-800/60'
+                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                           {session.taskTitle}
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                          <CelestialSwatch type={session.celestialType} size={16} skinId={skinId} />
+                          <span>{celestial.name}</span>
+                          {session.tags.length > 0 && <span aria-hidden="true">·</span>}
                           {session.tags.map((tag, idx) => (
                             <React.Fragment key={tag}>
-                              {idx > 0 && (
-                                <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
-                                  ·
-                                </span>
-                              )}
-                              <span className="inline-flex items-center gap-1.5">
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full inline-block"
-                                  style={{
-                                    backgroundColor:
-                                      tagColorLookup.get(tag.toLowerCase()) || '#64748B',
-                                  }}
-                                  aria-hidden="true"
-                                />
-                                <span>{tag}</span>
-                              </span>
+                              {idx > 0 && <span aria-hidden="true">/</span>}
+                              <span>{tag}</span>
                             </React.Fragment>
                           ))}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                            <CelestialSwatch type={session.celestialType} size={20} />
-                            <span>{celestial.name}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <span className="block font-mono tabular-nums text-xs font-medium text-slate-900 dark:text-slate-100">
+                            {formatMinutes(session.durationMinutes)}
                           </span>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                          {formatTimeOfDay(session.startedAtMs)}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                          {formatMinutes(session.durationMinutes)}
-                        </td>
-                        <td
-                          className="py-3 px-6 text-right whitespace-nowrap"
-                          onClick={(e) => e.stopPropagation()}
+                          <span className="block font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
+                            {formatTimeOfDay(session.startedAtMs)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Delete session ${session.taskTitle}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void onDeleteSession(session.id);
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md"
                         >
-                          <button
-                            type="button"
-                            aria-label={`Delete session ${session.taskTitle}`}
-                            onClick={() => void onDeleteSession(session.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {/* Desktop table */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-6">Task</th>
+                      <th className="py-3 px-4">Tags</th>
+                      <th className="py-3 px-4">Sky Object</th>
+                      <th className="py-3 px-4 text-right">Time</th>
+                      <th className="py-3 px-4 text-right">Duration</th>
+                      <th className="py-3 px-6 text-right">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+                    {todaySessions.map((session) => {
+                      const celestial = CELESTIAL_CATALOG[session.celestialType];
+                      const isSelected = selectedSessionId === session.id;
+                      return (
+                        <tr
+                          key={session.id}
+                          onClick={() => setSelectedSessionId(session.id)}
+                          className={`cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-slate-50 dark:bg-slate-800/60'
+                              : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                          }`}
+                        >
+                          <td className="py-3 px-6 font-medium text-slate-900 dark:text-slate-100 max-w-xs truncate">
+                            {session.taskTitle}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                            {session.tags.map((tag, idx) => (
+                              <React.Fragment key={tag}>
+                                {idx > 0 && (
+                                  <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
+                                    ·
+                                  </span>
+                                )}
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full inline-block"
+                                    style={{
+                                      backgroundColor:
+                                        tagColorLookup.get(tag.toLowerCase()) || '#64748B',
+                                    }}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{tag}</span>
+                                </span>
+                              </React.Fragment>
+                            ))}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                              <CelestialSwatch type={session.celestialType} size={20} skinId={skinId} />
+                              <span>{celestial.name}</span>
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            {formatTimeOfDay(session.startedAtMs)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-sm font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                            {formatMinutes(session.durationMinutes)}
+                          </td>
+                          <td
+                            className="py-3 px-6 text-right whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                            <button
+                              type="button"
+                              aria-label={`Delete session ${session.taskTitle}`}
+                              onClick={() => void onDeleteSession(session.id)}
+                              className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
       </div>
