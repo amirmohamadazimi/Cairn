@@ -5,6 +5,7 @@ import { FocusView } from './components/FocusView';
 import { SanctuaryView } from './components/SanctuaryView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { LogView } from './components/LogView';
+import { WeeklyTasksView } from './components/WeeklyTasksView';
 import { FloatingMiniWindow } from './components/FloatingMiniWindow';
 import { DesktopInstallModal } from './components/DesktopInstallModal';
 import { useFocusStore } from './hooks/useFocusStore';
@@ -20,6 +21,7 @@ const SKIN_STORAGE_KEY = 'cairn_cosmos_skin_v1';
 
 const NAV_ITEMS: readonly { id: NavTab; label: string }[] = [
   { id: 'focus', label: 'Focus' },
+  { id: 'tasks', label: 'Tasks' },
   { id: 'sanctuary', label: 'Sanctuary' },
   { id: 'analytics', label: 'Analytics' },
   { id: 'log', label: 'Log' },
@@ -112,6 +114,16 @@ function CairnWorkspace() {
       setImporting(false);
     }
   };
+
+  const handleStartFocusFromTask = useCallback(
+    (title: string) => {
+      timer.switchPhase('focus');
+      timer.setTaskTitle(title);
+      setActiveTab('focus');
+      notify(`Loaded "${title}" into your focus timer`);
+    },
+    [timer, notify]
+  );
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip bg-[#F8F9FA] dark:bg-[#060A14] text-[#0F172A] dark:text-slate-100 flex flex-col transition-colors">
@@ -307,7 +319,7 @@ function CairnWorkspace() {
             signingIn={store.signingIn}
             authErrorDetails={store.authErrorDetails}
             onConnectGoogle={store.signIn}
-            onTryRedirectSignIn={store.signInWithRedirectFallback}
+            onOpenTasksTab={() => setActiveTab('tasks')}
             onLogSession={store.addSession}
             onAddTag={store.addTag}
             onDeleteSession={store.deleteSession}
@@ -319,7 +331,22 @@ function CairnWorkspace() {
           />
         )}
 
-        {activeTab !== 'focus' && (
+        {activeTab === 'tasks' && (
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-8">
+            <WeeklyTasksView
+              accessToken={store.googleAccessToken}
+              tasksState={googleTasks}
+              signingIn={store.signingIn}
+              authErrorDetails={store.authErrorDetails}
+              onConnectGoogle={store.signIn}
+              onTryRedirectSignIn={store.signInWithRedirectFallback}
+              onStartFocusWithTask={handleStartFocusFromTask}
+              onNotify={notify}
+            />
+          </div>
+        )}
+
+        {activeTab !== 'focus' && activeTab !== 'tasks' && (
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
             {activeTab === 'sanctuary' && (
               <SanctuaryView

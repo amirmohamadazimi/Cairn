@@ -15,7 +15,9 @@ import {
   formatClock,
   formatDateKey,
   formatMinutes,
+  getCelestialVariantsForDuration,
   MAX_TAGS_PER_SESSION,
+  resolvePreferredCelestialType,
 } from '../utils/focusEngine';
 
 export type TimerState = 'idle' | 'running' | 'paused';
@@ -27,6 +29,8 @@ export const POMODORO_PRESETS: readonly PomodoroPreset[] = [
   { id: '45-10', label: '45 / 10', focusMinutes: 45, restMinutes: 10 },
   { id: '50-10', label: '50 / 10', focusMinutes: 50, restMinutes: 10 },
   { id: '90-20', label: '90 / 20', focusMinutes: 90, restMinutes: 20 },
+  { id: '120-25', label: '2h / 25', focusMinutes: 120, restMinutes: 25 },
+  { id: '180-30', label: '3h / 30', focusMinutes: 180, restMinutes: 30 },
 ];
 
 interface DocumentPictureInPictureApi {
@@ -61,6 +65,9 @@ export interface FocusTimerController {
   timerState: TimerState;
   progressRatio: number;
   projectedCelestialType: CelestialType;
+  availableCelestialVariants: readonly CelestialType[];
+  cycleCelestialVariant: () => void;
+  setPreferredCelestialType: (next: CelestialType | undefined) => void;
   formError: string | null;
   setFormError: (msg: string | null) => void;
   lastLoggedSessionId: string | null;
@@ -286,6 +293,9 @@ export function useFocusTimer({
   const [selectedTags, setSelectedTags] = useState<string[]>(() =>
     tags.length > 0 ? [tags[0].name] : ['Deep Work']
   );
+  const [preferredCelestialType, setPreferredCelestialType] = useState<CelestialType | undefined>(
+    undefined
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const [lastLoggedSessionId, setLastLoggedSessionId] = useState<string | null>(null);
 
@@ -317,6 +327,7 @@ export function useFocusTimer({
     autoStartRest,
     remainingSeconds,
     timerState,
+    preferredCelestialType,
     onLogSession,
     onNotify,
   });
@@ -329,6 +340,7 @@ export function useFocusTimer({
     autoStartRest,
     remainingSeconds,
     timerState,
+    preferredCelestialType,
     onLogSession,
     onNotify,
   };
@@ -455,6 +467,7 @@ export function useFocusTimer({
         status,
         dateKey: formatDateKey(new Date()),
         startedAtMs: sessionStartedAtRef.current || Date.now(),
+        preferredCelestialType: latestRef.current.preferredCelestialType,
       });
 
       if (result.ok) {
@@ -773,10 +786,30 @@ export function useFocusTimer({
     [timerState, activeTotalSec, remainingSeconds]
   );
 
-  const projectedCelestialType = useMemo(
-    () => determineCelestialType(targetMinutes, 'completed'),
+  const availableCelestialVariants = useMemo(
+    () => getCelestialVariantsForDuration(targetMinutes),
     [targetMinutes]
   );
+
+  const projectedCelestialType = useMemo(
+    () =>
+      resolvePreferredCelestialType(
+        targetMinutes,
+        'completed',
+        preferredCelestialType
+      ),
+    [targetMinutes, preferredCelestialType]
+  );
+
+  const cycleCelestialVariant = useCallback(() => {
+    const variants = getCelestialVariantsForDuration(latestRef.current.targetMinutes);
+    if (variants.length <= 1) return;
+    setPreferredCelestialType((prev) => {
+      const current = prev && variants.includes(prev) ? prev : variants[0];
+      const nextIdx = (variants.indexOf(current) + 1) % variants.length;
+      return variants[nextIdx];
+    });
+  }, []);
 
   return {
     taskTitle,
@@ -793,6 +826,9 @@ export function useFocusTimer({
     timerState,
     progressRatio,
     projectedCelestialType,
+    availableCelestialVariants,
+    cycleCelestialVariant,
+    setPreferredCelestialType,
     formError,
     setFormError,
     lastLoggedSessionId,

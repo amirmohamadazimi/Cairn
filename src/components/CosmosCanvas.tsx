@@ -12,11 +12,21 @@ import {
   type PhysicsSpark,
 } from '../utils/cosmosPhysics';
 
+import {
+  ALIEN_SPECIES_META,
+  createInitialAliens,
+  stepAliens,
+  triggerAlienSpeakAndHop,
+  type AlienEntity,
+  type GoalMoodContext,
+} from '../utils/cosmosAliens';
+
 export interface CosmosCanvasHandle {
   launchComet: () => void;
   triggerPulse: () => void;
   triggerClash: () => void;
   resetOrbits: () => void;
+  nudgeAlien: () => void;
 }
 
 interface CosmosCanvasProps {
@@ -25,6 +35,8 @@ interface CosmosCanvasProps {
   onSelectSession: (session: FocusSession | null) => void;
   gravityEnabled: boolean;
   showTrails: boolean;
+  aliensEnabled?: boolean;
+  goalContext?: GoalMoodContext;
   phase: TimerPhase;
   skinId: CelestialSkinId;
   activePreview?: {
@@ -394,6 +406,485 @@ function drawCelestialBody(
       break;
     }
 
+    case 'blue_dwarf': {
+      const shimmer = 1 + 0.09 * Math.sin(t * 3.1 + spin);
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 2.1 * shimmer);
+      glow.addColorStop(0, 'rgba(186, 230, 253, 0.8)');
+      glow.addColorStop(0.5, 'rgba(56, 189, 248, 0.35)');
+      glow.addColorStop(1, 'rgba(2, 132, 199, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.1 * shimmer, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.rotate(spin * 0.7);
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.65)';
+      const d = r * 0.82;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+        ctx.lineTo(Math.cos(a + Math.PI / 4) * d * 0.24, Math.sin(a + Math.PI / 4) * d * 0.24);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      const grad = ctx.createLinearGradient(-r, -r, r, r);
+      grad.addColorStop(0, '#F0F9FF');
+      grad.addColorStop(1, '#0284C7');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      const inner = r * 0.22;
+      ctx.moveTo(0, -r * shimmer);
+      ctx.quadraticCurveTo(inner, -inner, r * shimmer, 0);
+      ctx.quadraticCurveTo(inner, inner, 0, r * shimmer);
+      ctx.quadraticCurveTo(-inner, inner, -r * shimmer, 0);
+      ctx.quadraticCurveTo(-inner, -inner, 0, -r * shimmer);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'red_sun': {
+      const pulse = 1 + 0.06 * Math.sin(t * 2.3 + spin);
+      const glow = ctx.createRadialGradient(0, 0, r * 0.35, 0, 0, r * 2.35 * pulse);
+      glow.addColorStop(0, 'rgba(239, 68, 68, 0.62)');
+      glow.addColorStop(0.5, 'rgba(220, 38, 38, 0.3)');
+      glow.addColorStop(1, 'rgba(127, 29, 29, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.35 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.rotate(spin * 0.5);
+      for (let i = 0; i < 12; i += 1) {
+        const a = (i / 12) * Math.PI * 2;
+        const inner = r + 3;
+        const outer = i % 2 === 0 ? r + 12 : r + 7;
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(252, 165, 165, 0.92)' : 'rgba(239, 68, 68, 0.62)';
+        ctx.lineWidth = i % 2 === 0 ? 2 : 1.3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const fill = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.08, 0, 0, r);
+      fill.addColorStop(0, '#FEE2E2');
+      fill.addColorStop(0.35, '#EF4444');
+      fill.addColorStop(1, '#991B1B');
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sunspot patches
+      ctx.fillStyle = 'rgba(69, 10, 10, 0.6)';
+      ctx.beginPath();
+      ctx.arc(Math.sin(spin * 0.8) * r * 0.35, r * 0.16, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-Math.cos(spin * 0.7) * r * 0.28, -r * 0.24, r * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'white_dwarf': {
+      const pulse = 1 + 0.08 * Math.sin(t * 4.2);
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 2.55 * pulse);
+      glow.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
+      glow.addColorStop(0.38, 'rgba(56, 189, 248, 0.42)');
+      glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.55 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-r * 2.1, 0);
+      ctx.lineTo(r * 2.1, 0);
+      ctx.moveTo(0, -r * 2.1);
+      ctx.lineTo(0, r * 2.1);
+      ctx.stroke();
+
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = '#7DD3FC';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'red_earth': {
+      const glow = ctx.createRadialGradient(0, 0, r * 0.45, 0, 0, r * 1.65);
+      glow.addColorStop(0, 'rgba(220, 38, 38, 0.36)');
+      glow.addColorStop(1, 'rgba(220, 38, 38, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.clip();
+
+      const base = ctx.createLinearGradient(-r, -r, r, r);
+      base.addColorStop(0, '#FB7185');
+      base.addColorStop(0.5, '#B91C1C');
+      base.addColorStop(1, '#450A0A');
+      ctx.fillStyle = base;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+
+      // Rotating rust continents / canyons
+      const drift = Math.sin(spin * 0.6) * r * 0.28;
+      ctx.fillStyle = 'rgba(234, 88, 12, 0.68)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.25 + drift, -r * 0.12, r * 0.52, r * 0.36, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(r * 0.22 + drift, r * 0.24, r * 0.48, r * 0.22, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Polar ice caps
+      ctx.fillStyle = 'rgba(254, 242, 242, 0.88)';
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.92, r * 0.55, r * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(254, 226, 226, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.96, r * 0.4, r * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const shade = ctx.createRadialGradient(-r * 0.35, -r * 0.3, r * 0.2, 0, 0, r * 1.1);
+      shade.addColorStop(0, 'rgba(255,255,255,0)');
+      shade.addColorStop(1, 'rgba(15, 23, 42, 0.42)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.restore();
+
+      // Orbiting dusty moon
+      const mx = Math.cos(spin * 1.5) * r * 1.45;
+      const my = Math.sin(spin * 1.5) * r * 0.42;
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.arc(mx, my, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'venus': {
+      const glow = ctx.createRadialGradient(0, 0, r * 0.45, 0, 0, r * 1.72);
+      glow.addColorStop(0, 'rgba(251, 191, 36, 0.4)');
+      glow.addColorStop(1, 'rgba(217, 119, 6, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.72, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.clip();
+
+      const base = ctx.createLinearGradient(-r, -r, r, r);
+      base.addColorStop(0, '#FEF3C7');
+      base.addColorStop(0.55, '#F59E0B');
+      base.addColorStop(1, '#92400E');
+      ctx.fillStyle = base;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+
+      // Swirling golden sulfuric cloud bands
+      ctx.rotate(-0.3);
+      const shift = Math.sin(spin * 0.9) * r * 0.25;
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.56)';
+      ctx.fillRect(-r * 1.4 + shift, -r * 0.65, r * 2.8, r * 0.3);
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.45)';
+      ctx.fillRect(-r * 1.4 - shift, -r * 0.08, r * 2.8, r * 0.34);
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.52)';
+      ctx.fillRect(-r * 1.4 + shift * 0.6, r * 0.42, r * 2.8, r * 0.24);
+
+      const shade = ctx.createRadialGradient(-r * 0.35, -r * 0.3, r * 0.15, 0, 0, r * 1.12);
+      shade.addColorStop(0, 'rgba(255,255,255,0)');
+      shade.addColorStop(1, 'rgba(69, 26, 3, 0.4)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.restore();
+
+      ctx.strokeStyle = 'rgba(254, 243, 199, 0.45)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'saturn': {
+      const glow = ctx.createRadialGradient(0, 0, r * 0.45, 0, 0, r * 1.8);
+      glow.addColorStop(0, 'rgba(253, 230, 138, 0.34)');
+      glow.addColorStop(1, 'rgba(253, 230, 138, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Back half of double rings
+      ctx.save();
+      ctx.rotate(-0.36);
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.62)';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.98, r * 0.46, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.68)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.58, r * 0.35, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+      ctx.clip();
+      const fill = ctx.createLinearGradient(-r, -r, r, r);
+      fill.addColorStop(0, '#FEF9C3');
+      fill.addColorStop(0.55, '#F59E0B');
+      fill.addColorStop(1, '#78350F');
+      ctx.fillStyle = fill;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.42)';
+      ctx.fillRect(-r, -r * 0.16, r * 2, r * 0.22);
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.42)';
+      ctx.fillRect(-r, r * 0.18, r * 2, r * 0.18);
+      ctx.restore();
+
+      // Front half of double rings
+      ctx.save();
+      ctx.rotate(-0.36);
+      ctx.strokeStyle = 'rgba(254, 243, 199, 0.9)';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.98, r * 0.46, 0, 0, Math.PI);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.58, r * 0.35, 0, 0, Math.PI);
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+
+    case 'rose_nebula': {
+      const pulse = 1 + 0.06 * Math.sin(t * 1.5 + spin);
+      const glow = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 1.95 * pulse);
+      glow.addColorStop(0, 'rgba(251, 113, 133, 0.56)');
+      glow.addColorStop(0.5, 'rgba(236, 72, 153, 0.28)');
+      glow.addColorStop(1, 'rgba(136, 19, 55, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.95 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.rotate(spin * 0.42);
+      ctx.fillStyle = 'rgba(236, 72, 153, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.24, r * 0.1, r * 1.05, r * 0.56, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.46)';
+      ctx.beginPath();
+      ctx.ellipse(r * 0.22, -r * 0.14, r * 0.98, r * 0.52, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.95, r * 0.3);
+      ctx.bezierCurveTo(-r * 0.3, -r * 0.6, r * 0.3, r * 0.6, r * 0.95, -r * 0.3);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#FFF1F2';
+      ctx.beginPath();
+      ctx.arc(-r * 0.14, -r * 0.05, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.arc(r * 0.28, r * 0.16, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'pulsar': {
+      const pulse = 1 + 0.08 * Math.sin(t * 4.5 + spin);
+      const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.15 * pulse);
+      glow.addColorStop(0, 'rgba(103, 232, 249, 0.62)');
+      glow.addColorStop(0.45, 'rgba(99, 102, 241, 0.3)');
+      glow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.15 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.rotate(spin * 0.65);
+      // Relativistic twin jets
+      const jetGradTop = ctx.createLinearGradient(0, 0, 0, -r * 2.2);
+      jetGradTop.addColorStop(0, 'rgba(207, 250, 254, 0.9)');
+      jetGradTop.addColorStop(1, 'rgba(103, 232, 249, 0)');
+      ctx.fillStyle = jetGradTop;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.2);
+      ctx.lineTo(-r * 0.32, -r * 2.15);
+      ctx.lineTo(r * 0.32, -r * 2.15);
+      ctx.closePath();
+      ctx.fill();
+
+      const jetGradBot = ctx.createLinearGradient(0, 0, 0, r * 2.2);
+      jetGradBot.addColorStop(0, 'rgba(199, 210, 254, 0.85)');
+      jetGradBot.addColorStop(1, 'rgba(99, 102, 241, 0)');
+      ctx.fillStyle = jetGradBot;
+      ctx.beginPath();
+      ctx.moveTo(0, r * 0.2);
+      ctx.lineTo(-r * 0.32, r * 2.15);
+      ctx.lineTo(r * 0.32, r * 2.15);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.48, r * 0.38, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#ECFEFF';
+      ctx.strokeStyle = '#22D3EE';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'galaxy': {
+      const glow = ctx.createRadialGradient(0, 0, r * 0.12, 0, 0, r * 2.05);
+      glow.addColorStop(0, 'rgba(254, 249, 195, 0.65)');
+      glow.addColorStop(0.45, 'rgba(167, 139, 250, 0.32)');
+      glow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.05, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.rotate(-0.32);
+      ctx.scale(1, 0.62);
+      ctx.rotate(spin * 0.55);
+
+      const armColors = ['#C4B5FD', '#F472B6', '#67E8F9', '#FDE68A'];
+      for (let arm = 0; arm < 4; arm += 1) {
+        ctx.save();
+        ctx.rotate((arm * Math.PI) / 2);
+        ctx.strokeStyle = armColors[arm];
+        ctx.globalAlpha = 0.78;
+        ctx.lineWidth = arm < 2 ? 4.2 : 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let i = 0; i <= 18; i += 1) {
+          const frac = i / 18;
+          const ang = frac * 2.5;
+          const rad = frac * r * 1.48;
+          const px = Math.cos(ang) * rad;
+          const py = Math.sin(ang) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      ctx.fillStyle = '#FEF9C3';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.44, r * 0.3, -0.32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'hypernova': {
+      const pulse = 1 + 0.08 * Math.sin(t * 2.8 + spin);
+      const glow = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r * 2.4 * pulse);
+      glow.addColorStop(0, 'rgba(254, 240, 138, 0.78)');
+      glow.addColorStop(0.42, 'rgba(34, 211, 238, 0.4)');
+      glow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.4 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Orbiting Dyson-inspired halo rings
+      ctx.save();
+      ctx.rotate(spin * 0.85);
+      ctx.strokeStyle = '#22D3EE';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.56, r * 0.46, -0.4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.rotate(-spin * 0.6);
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.48, r * 0.44, 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Radiant 8-point supernova core
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      for (let i = 0; i < 8; i += 1) {
+        const a = (i * Math.PI) / 4 + spin * 0.25;
+        const rad = i % 2 === 0 ? r * 1.05 * pulse : r * 0.36;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
     case 'meteor':
     default: {
       const angle = Math.atan2(body.vy, body.vx);
@@ -420,6 +911,373 @@ function drawCelestialBody(
   ctx.restore();
 }
 
+function drawAlienTrail(ctx: CanvasRenderingContext2D, alien: AlienEntity) {
+  const len = alien.trail.length;
+  if (len < 2) return;
+  const meta = ALIEN_SPECIES_META[alien.species];
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = meta.accent;
+  ctx.globalAlpha = alien.traveling ? 0.34 : 0.16;
+  ctx.lineWidth = alien.traveling ? 2.2 : 1.3;
+  ctx.setLineDash([3, 5]);
+  ctx.beginPath();
+  ctx.moveTo(alien.trail[0].x, alien.trail[0].y);
+  for (let i = 1; i < len; i += 1) {
+    ctx.lineTo(alien.trail[i].x, alien.trail[i].y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawAlienEntity(
+  ctx: CanvasRenderingContext2D,
+  alien: AlienEntity,
+  t: number,
+  isHovered: boolean
+) {
+  const meta = ALIEN_SPECIES_META[alien.species];
+  const blink = alien.blinkTimer < 0;
+  const bob = Math.sin(t * 3.4 + alien.phase) * 2.6;
+  const s = alien.scale;
+
+  ctx.save();
+  ctx.translate(alien.x, alien.y + bob);
+
+  if (isHovered) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 22 * s, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.scale(alien.facing * s, s);
+
+  switch (alien.species) {
+    case 'blobtopus': {
+      // Squiggly tentacles underneath
+      ctx.strokeStyle = meta.secondary;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      for (let i = -2; i <= 2; i += 1) {
+        const sway = Math.sin(t * 6.5 + i * 1.1 + alien.phase) * 4;
+        ctx.beginPath();
+        ctx.moveTo(i * 4.5, 6);
+        ctx.quadraticCurveTo(i * 5 + sway, 13, i * 4.2 - sway * 0.5, 19);
+        ctx.stroke();
+      }
+      // Squishy dome body
+      ctx.fillStyle = meta.primary;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 12, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Three mismatched weird eyes
+      const eyes: [number, number, number][] = [
+        [-4.5, -2.5, 2.7],
+        [1, -5, 3.1],
+        [6, -1.5, 2.3],
+      ];
+      for (const [ex, ey, er] of eyes) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, er, blink ? 0.6 : er, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (!blink) {
+          ctx.fillStyle = '#0F172A';
+          ctx.beginPath();
+          ctx.arc(ex + 0.8, ey, er * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+
+    case 'tri_saucer': {
+      // Subtle abduction beam when traveling
+      if (alien.traveling) {
+        const beam = ctx.createLinearGradient(0, 4, 0, 26);
+        beam.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+        beam.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(-6, 5);
+        ctx.lineTo(6, 5);
+        ctx.lineTo(13, 26);
+        ctx.lineTo(-13, 26);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Glass dome with tiny green weird pilot
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+      ctx.strokeStyle = '#7DD3FC';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, -3, 7.5, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = meta.primary;
+      ctx.beginPath();
+      ctx.arc(0, -5, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      if (!blink) {
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.arc(-1.8, -5.5, 0.9, 0, Math.PI * 2);
+        ctx.arc(0, -6.5, 0.9, 0, Math.PI * 2);
+        ctx.arc(1.8, -5.5, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Metallic saucer hull
+      ctx.fillStyle = meta.secondary;
+      ctx.beginPath();
+      ctx.ellipse(0, 1.5, 14, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Blinking rim lights
+      for (let i = -1; i <= 1; i += 1) {
+        ctx.fillStyle = Math.sin(t * 9 + i * 2) > 0 ? '#FEF08A' : '#38BDF8';
+        ctx.beginPath();
+        ctx.arc(i * 6.8, 2.2, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'space_noodle': {
+      // Accordion glowing cosmic worm body
+      for (let seg = 4; seg >= 0; seg -= 1) {
+        const sx = -seg * 5.6;
+        const sy = Math.sin(t * 6.2 + seg * 0.9 + alien.phase) * 3.4;
+        const rad = Math.max(2.8, 6.2 - seg * 0.72);
+        ctx.fillStyle = seg % 2 === 0 ? meta.primary : meta.secondary;
+        ctx.beginPath();
+        ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Goofy antennae
+      ctx.strokeStyle = meta.accent;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(2, -5);
+      ctx.lineTo(5, -13);
+      ctx.moveTo(-2, -5);
+      ctx.lineTo(-4, -12);
+      ctx.stroke();
+      ctx.fillStyle = meta.accent;
+      ctx.beginPath();
+      ctx.arc(5, -13, 1.9, 0, Math.PI * 2);
+      ctx.arc(-4, -12, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+      // Big goofy eye
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(2.8, -1.5, blink ? 0.8 : 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      if (!blink) {
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.arc(3.6, -1.5, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'eyeball_crown': {
+      // Tiny fluttering wing-fins
+      const flap = Math.sin(t * 11 + alien.phase) * 5;
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.75)';
+      ctx.beginPath();
+      ctx.moveTo(-9, 0);
+      ctx.quadraticCurveTo(-20, -9 + flap, -17, 5 + flap * 0.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(9, 0);
+      ctx.quadraticCurveTo(20, -9 - flap, 17, 5 - flap * 0.4);
+      ctx.closePath();
+      ctx.fill();
+      // Floating eyeball
+      ctx.fillStyle = meta.primary;
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Iris & pupil
+      if (blink) {
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-5, 0);
+        ctx.lineTo(5, 0);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = meta.accent;
+        ctx.beginPath();
+        ctx.arc(1.8, 0, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.arc(2.5, 0, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0.5, -1.6, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Crooked tiny brass crown
+      ctx.save();
+      ctx.translate(-1, -10.5);
+      ctx.rotate(-0.18);
+      ctx.fillStyle = '#FBBF24';
+      ctx.beginPath();
+      ctx.moveTo(-5.5, 2);
+      ctx.lineTo(-6, -4);
+      ctx.lineTo(-2, -1);
+      ctx.lineTo(0, -6);
+      ctx.lineTo(2, -1);
+      ctx.lineTo(6, -4);
+      ctx.lineTo(5.5, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+
+    case 'void_axolotl':
+    default: {
+      // Spiky magenta gill frills
+      ctx.strokeStyle = meta.secondary;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-8, -3);
+      ctx.lineTo(-14, -7);
+      ctx.moveTo(-9, 1);
+      ctx.lineTo(-15, 1);
+      ctx.moveTo(-8, 5);
+      ctx.lineTo(-14, 8);
+      ctx.stroke();
+      // Cute weird floating head + wiggly tail
+      ctx.fillStyle = meta.primary;
+      ctx.beginPath();
+      ctx.ellipse(-9, 3, 7, 3.2, 0.25 + Math.sin(t * 7) * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10.5, 8.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Mischievous glowing eyes & tiny grin
+      ctx.fillStyle = blink ? meta.secondary : meta.accent;
+      ctx.beginPath();
+      ctx.arc(-2.5, -1.8, blink ? 0.8 : 2.1, 0, Math.PI * 2);
+      ctx.arc(4.8, -1.8, blink ? 0.8 : 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(1.2, 1.8, 3.2, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawAlienSpeechBubble(
+  ctx: CanvasRenderingContext2D,
+  alien: AlienEntity,
+  width: number,
+  height: number
+) {
+  if (!alien.speech || alien.speechTimer <= 0) return;
+  const meta = ALIEN_SPECIES_META[alien.species];
+  const fade = Math.min(1, alien.speechTimer / 0.6, (alien.speechMaxTimer - alien.speechTimer) / 0.22 + 0.25);
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, fade));
+  ctx.font = '500 12px "DM Sans", ui-sans-serif, sans-serif';
+
+  // Wrap text to max ~205px inside bubble
+  const maxTextWidth = 205;
+  const words = alien.speech.split(' ');
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width > maxTextWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+
+  const longest = lines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0);
+  const nameLabel = meta.name.toUpperCase();
+  ctx.font = '700 9px "DM Sans", ui-sans-serif, sans-serif';
+  const nameWidth = ctx.measureText(nameLabel).width;
+  const boxW = Math.max(longest, nameWidth) + 24;
+  const lineH = 16;
+  const boxH = 22 + lines.length * lineH;
+
+  // Position cleanly above the alien and clamp inside canvas safe zone
+  let bx = alien.x - boxW / 2;
+  let by = alien.y - 28 * alien.scale - boxH - 8;
+  const safeTop = 58;
+  const safeBottom = Math.max(safeTop + boxH + 20, height - (width < 640 ? 345 : 210));
+  if (by < safeTop) {
+    by = Math.min(safeBottom - boxH, alien.y + 26 * alien.scale + 8);
+  }
+  bx = Math.min(width - boxW - 12, Math.max(12, bx));
+  by = Math.max(safeTop, Math.min(safeBottom - boxH, by));
+
+  // Bubble container
+  ctx.fillStyle = 'rgba(9, 14, 28, 0.94)';
+  ctx.strokeStyle = meta.accent;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 11);
+  ctx.fill();
+  ctx.stroke();
+
+  // Tiny pointer tail pointing toward alien
+  const tailX = Math.min(bx + boxW - 14, Math.max(bx + 14, alien.x));
+  const belowAlien = by > alien.y;
+  ctx.fillStyle = 'rgba(9, 14, 28, 0.94)';
+  ctx.beginPath();
+  if (belowAlien) {
+    ctx.moveTo(tailX - 5, by);
+    ctx.lineTo(tailX, by - 7);
+    ctx.lineTo(tailX + 5, by);
+  } else {
+    ctx.moveTo(tailX - 5, by + boxH);
+    ctx.lineTo(tailX, by + boxH + 7);
+    ctx.lineTo(tailX + 5, by + boxH);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Alien name + quip copy
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = '700 9px "DM Sans", ui-sans-serif, sans-serif';
+  ctx.fillStyle = meta.accent;
+  ctx.fillText(nameLabel, bx + 12, by + 7);
+
+  ctx.font = '500 12px "DM Sans", ui-sans-serif, sans-serif';
+  ctx.fillStyle = '#F8FAFC';
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, bx + 12, by + 20 + idx * lineH);
+  });
+  ctx.restore();
+}
+
 export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasProps>(
   (
     {
@@ -428,6 +1286,14 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
       onSelectSession,
       gravityEnabled,
       showTrails,
+      aliensEnabled = true,
+      goalContext = {
+        completedMinutes: 0,
+        dailyGoalMinutes: 120,
+        dailyGoalsTotal: 0,
+        dailyGoalsDone: 0,
+        currentStreak: 0,
+      },
       phase,
       skinId,
       activePreview = null,
@@ -439,12 +1305,15 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
     const containerRef = useRef<HTMLDivElement | null>(null);
 
     const bodiesRef = useRef<PhysicsBody[]>([]);
+    const aliensRef = useRef<AlienEntity[]>([]);
+    const alienSpeechStateRef = useRef<{ nextAutoSpeechIn: number }>({ nextAutoSpeechIn: 4.5 });
     const sparksRef = useRef<PhysicsSpark[]>([]);
     const ripplesRef = useRef<RippleWave[]>([]);
     const starsRef = useRef<BgStar[]>(createStarfield(64));
     const sizeRef = useRef<{ width: number; height: number }>({ width: 1200, height: 620 });
 
     const hoveredIdRef = useRef<string | null>(null);
+    const hoveredAlienIdRef = useRef<string | null>(null);
     const dragRef = useRef<{
       bodyId: string;
       lastX: number;
@@ -460,6 +1329,8 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
       onSelectSession,
       gravityEnabled,
       showTrails,
+      aliensEnabled,
+      goalContext,
       phase,
       skinId,
       activePreview,
@@ -470,6 +1341,8 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
       onSelectSession,
       gravityEnabled,
       showTrails,
+      aliensEnabled,
+      goalContext,
       phase,
       skinId,
       activePreview,
@@ -542,6 +1415,24 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
           const { width, height } = sizeRef.current;
           bodiesRef.current = buildInitialBodies(propsRef.current.sessions, width, height);
         },
+        nudgeAlien: () => {
+          const { width, height } = sizeRef.current;
+          if (aliensRef.current.length === 0) {
+            aliensRef.current = createInitialAliens(width, height, bodiesRef.current);
+          }
+          const picked =
+            aliensRef.current[Math.floor(Math.random() * aliensRef.current.length)];
+          if (picked) {
+            triggerAlienSpeakAndHop(
+              picked,
+              aliensRef.current,
+              bodiesRef.current,
+              width,
+              height,
+              propsRef.current.goalContext
+            );
+          }
+        },
       }),
       []
     );
@@ -575,6 +1466,13 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
             b.x *= sx;
             b.y *= sy;
           }
+          for (const a of aliensRef.current) {
+            a.x *= sx;
+            a.y *= sy;
+          }
+        }
+        if (aliensRef.current.length === 0) {
+          aliensRef.current = createInitialAliens(width, height, bodiesRef.current);
         }
       };
 
@@ -731,6 +1629,22 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
             if (b.ttl !== undefined && b.ttl <= 0) return false;
             return b.x > -120 && b.x < width + 120 && b.y > -120 && b.y < height + 120;
           });
+
+          // Step weird traveling aliens among the celestials
+          if (cur.aliensEnabled) {
+            if (aliensRef.current.length === 0) {
+              aliensRef.current = createInitialAliens(width, height, bodiesRef.current);
+            }
+            stepAliens(
+              aliensRef.current,
+              bodiesRef.current,
+              dt,
+              width,
+              height,
+              cur.goalContext,
+              alienSpeechStateRef.current
+            );
+          }
         }
 
         // Step sparks & ripples
@@ -938,6 +1852,19 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
         }
         ctx.globalAlpha = 1;
 
+        // Draw weird traveling aliens & goal-aware speech bubbles above the sky
+        if (cur.aliensEnabled && aliensRef.current.length > 0) {
+          for (const alien of aliensRef.current) {
+            drawAlienTrail(ctx, alien);
+          }
+          for (const alien of aliensRef.current) {
+            drawAlienEntity(ctx, alien, t, alien.id === hoveredAlienIdRef.current);
+          }
+          for (const alien of aliensRef.current) {
+            drawAlienSpeechBubble(ctx, alien, width, height);
+          }
+        }
+
         // Empty sky gentle prompt when no sessions exist yet today
         if (bodiesRef.current.filter((b) => b.sessionId).length === 0 && !cur.activePreview) {
           ctx.save();
@@ -980,8 +1907,32 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
       return null;
     };
 
+    const findAlienAt = (x: number, y: number): AlienEntity | null => {
+      if (!propsRef.current.aliensEnabled) return null;
+      for (let i = aliensRef.current.length - 1; i >= 0; i -= 1) {
+        const a = aliensRef.current[i];
+        if (Math.hypot(x - a.x, y - a.y) <= 24 * a.scale) {
+          return a;
+        }
+      }
+      return null;
+    };
+
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
       const { x, y } = getCanvasCoords(e);
+      const hitAlien = findAlienAt(x, y);
+      if (hitAlien) {
+        const { width, height } = sizeRef.current;
+        triggerAlienSpeakAndHop(
+          hitAlien,
+          aliensRef.current,
+          bodiesRef.current,
+          width,
+          height,
+          propsRef.current.goalContext
+        );
+        return;
+      }
       const hit = findBodyAt(x, y);
       if (hit) {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -1022,9 +1973,11 @@ export const CosmosCanvas = React.forwardRef<CosmosCanvasHandle, CosmosCanvasPro
         }
         return;
       }
-      const hovered = findBodyAt(x, y);
+      const hoveredAlien = findAlienAt(x, y);
+      hoveredAlienIdRef.current = hoveredAlien ? hoveredAlien.id : null;
+      const hovered = hoveredAlien ? null : findBodyAt(x, y);
       hoveredIdRef.current = hovered ? hovered.id : null;
-      e.currentTarget.style.cursor = hovered ? 'grab' : 'default';
+      e.currentTarget.style.cursor = hoveredAlien ? 'pointer' : hovered ? 'grab' : 'default';
     };
 
     const handlePointerUp = () => {

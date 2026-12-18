@@ -40,7 +40,6 @@ import type {
 } from '../types/focus';
 import {
   createSeedData,
-  determineCelestialType,
   formatDateKey,
   generateSafeId,
   isValidHexColor,
@@ -48,6 +47,7 @@ import {
   MIN_DAILY_GOAL_MINUTES,
   normalizeCelestialType,
   normalizeTagList,
+  resolvePreferredCelestialType,
   sanitizeTagName,
   sanitizeTaskTitle,
   TAG_COLOR_PALETTE,
@@ -612,9 +612,15 @@ export function useFocusStore(): FocusStore {
       }
 
       const clean = validation.sanitized;
-      const celestialType = determineCelestialType(clean.durationMinutes, clean.status);
+      const sessionId = generateSafeId('sess');
+      const celestialType = resolvePreferredCelestialType(
+        clean.durationMinutes,
+        clean.status,
+        draft.preferredCelestialType,
+        `${sessionId}_${clean.startedAtMs}`
+      );
       const session: FocusSession = {
-        id: generateSafeId('sess'),
+        id: sessionId,
         taskTitle: clean.taskTitle,
         tags: clean.tags,
         durationMinutes: clean.durationMinutes,

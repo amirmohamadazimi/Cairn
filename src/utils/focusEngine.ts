@@ -53,6 +53,15 @@ export const CELESTIAL_CATALOG: Record<CelestialType, CelestialMeta> = {
     secondaryColor: '#F59E0B',
     glowColor: 'rgba(254, 240, 138, 0.45)',
   },
+  blue_dwarf: {
+    type: 'blue_dwarf',
+    name: 'Blue Dwarf',
+    subtitle: '1 – 24 min variant',
+    minMinutes: 1,
+    primaryColor: '#BAE6FD',
+    secondaryColor: '#0284C7',
+    glowColor: 'rgba(56, 189, 248, 0.48)',
+  },
   sun: {
     type: 'sun',
     name: 'Radiant Sun',
@@ -61,6 +70,24 @@ export const CELESTIAL_CATALOG: Record<CelestialType, CelestialMeta> = {
     primaryColor: '#FDBA74',
     secondaryColor: '#EA580C',
     glowColor: 'rgba(251, 146, 60, 0.48)',
+  },
+  red_sun: {
+    type: 'red_sun',
+    name: 'Red Sun',
+    subtitle: '25 – 44 min variant',
+    minMinutes: 25,
+    primaryColor: '#FCA5A5',
+    secondaryColor: '#DC2626',
+    glowColor: 'rgba(239, 68, 68, 0.5)',
+  },
+  white_dwarf: {
+    type: 'white_dwarf',
+    name: 'White Dwarf',
+    subtitle: '25 – 44 min variant',
+    minMinutes: 25,
+    primaryColor: '#F8FAFC',
+    secondaryColor: '#38BDF8',
+    glowColor: 'rgba(224, 242, 254, 0.58)',
   },
   jupiter: {
     type: 'jupiter',
@@ -71,6 +98,33 @@ export const CELESTIAL_CATALOG: Record<CelestialType, CelestialMeta> = {
     secondaryColor: '#C2410C',
     glowColor: 'rgba(234, 179, 8, 0.35)',
   },
+  red_earth: {
+    type: 'red_earth',
+    name: 'Red Earth',
+    subtitle: '45 – 59 min variant',
+    minMinutes: 45,
+    primaryColor: '#FB7185',
+    secondaryColor: '#991B1B',
+    glowColor: 'rgba(220, 38, 38, 0.4)',
+  },
+  venus: {
+    type: 'venus',
+    name: 'Clouded Venus',
+    subtitle: '45 – 59 min variant',
+    minMinutes: 45,
+    primaryColor: '#FDE68A',
+    secondaryColor: '#D97706',
+    glowColor: 'rgba(245, 158, 11, 0.44)',
+  },
+  saturn: {
+    type: 'saturn',
+    name: 'Ringed Saturn',
+    subtitle: '45 – 59 min variant',
+    minMinutes: 45,
+    primaryColor: '#FEF3C7',
+    secondaryColor: '#B45309',
+    glowColor: 'rgba(251, 191, 36, 0.38)',
+  },
   nebula: {
     type: 'nebula',
     name: 'Astral Nebula',
@@ -80,23 +134,69 @@ export const CELESTIAL_CATALOG: Record<CelestialType, CelestialMeta> = {
     secondaryColor: '#818CF8',
     glowColor: 'rgba(129, 140, 248, 0.48)',
   },
+  rose_nebula: {
+    type: 'rose_nebula',
+    name: 'Rose Nebula',
+    subtitle: '60 – 89 min variant',
+    minMinutes: 60,
+    primaryColor: '#F9A8D4',
+    secondaryColor: '#E11D48',
+    glowColor: 'rgba(244, 114, 182, 0.48)',
+  },
   wormhole: {
     type: 'wormhole',
     name: 'Cosmic Wormhole',
-    subtitle: '90+ min deep focus',
+    subtitle: '90 – 119 min focus',
     minMinutes: 90,
     primaryColor: '#38BDF8',
     secondaryColor: '#A855F7',
     glowColor: 'rgba(56, 189, 248, 0.55)',
   },
+  pulsar: {
+    type: 'pulsar',
+    name: 'Quasar Pulsar',
+    subtitle: '2h+ deep focus',
+    minMinutes: 120,
+    primaryColor: '#67E8F9',
+    secondaryColor: '#6366F1',
+    glowColor: 'rgba(103, 232, 249, 0.58)',
+  },
+  galaxy: {
+    type: 'galaxy',
+    name: 'Spiral Galaxy',
+    subtitle: '3h+ deep focus',
+    minMinutes: 180,
+    primaryColor: '#C4B5FD',
+    secondaryColor: '#EC4899',
+    glowColor: 'rgba(167, 139, 250, 0.56)',
+  },
+  hypernova: {
+    type: 'hypernova',
+    name: 'Hypernova Crown',
+    subtitle: '4h+ legend focus',
+    minMinutes: 240,
+    primaryColor: '#FDE047',
+    secondaryColor: '#22D3EE',
+    glowColor: 'rgba(250, 204, 21, 0.62)',
+  },
 };
 
 export const COLLECTIBLE_CELESTIALS: readonly CelestialType[] = [
   'star',
+  'blue_dwarf',
   'sun',
+  'red_sun',
+  'white_dwarf',
   'jupiter',
+  'red_earth',
+  'venus',
+  'saturn',
   'nebula',
+  'rose_nebula',
   'wormhole',
+  'pulsar',
+  'galaxy',
+  'hypernova',
 ];
 
 const ASTRAL_RANKS: readonly { level: number; name: string; minMinutes: number }[] = [
@@ -124,15 +224,58 @@ export function normalizeCelestialType(raw: unknown, durationMinutes: number, st
   return determineCelestialType(durationMinutes, status);
 }
 
-export function determineCelestialType(durationMinutes: number, status: SessionStatus): CelestialType {
+/**
+ * Lists all selectable celestial bodies (canonical + variants) unlocked at a focus duration.
+ */
+export function getCelestialVariantsForDuration(durationMinutes: number): readonly CelestialType[] {
+  if (durationMinutes >= 240) return ['hypernova'];
+  if (durationMinutes >= 180) return ['galaxy'];
+  if (durationMinutes >= 120) return ['pulsar'];
+  if (durationMinutes >= 90) return ['wormhole'];
+  if (durationMinutes >= 60) return ['nebula', 'rose_nebula'];
+  if (durationMinutes >= 45) return ['jupiter', 'red_earth', 'venus', 'saturn'];
+  if (durationMinutes >= 25) return ['sun', 'red_sun', 'white_dwarf'];
+  return ['star', 'blue_dwarf'];
+}
+
+function hashVariantSeed(seed: string | number): number {
+  const str = String(seed);
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+export function determineCelestialType(
+  durationMinutes: number,
+  status: SessionStatus,
+  variantSeed?: string | number
+): CelestialType {
   if (status === 'abandoned') {
     return 'meteor';
   }
-  if (durationMinutes >= 90) return 'wormhole';
-  if (durationMinutes >= 60) return 'nebula';
-  if (durationMinutes >= 45) return 'jupiter';
-  if (durationMinutes >= 25) return 'sun';
-  return 'star';
+  const variants = getCelestialVariantsForDuration(durationMinutes);
+  if (variantSeed === undefined || variants.length === 1) {
+    return variants[0];
+  }
+  const idx = hashVariantSeed(variantSeed) % variants.length;
+  return variants[idx];
+}
+
+export function resolvePreferredCelestialType(
+  durationMinutes: number,
+  status: SessionStatus,
+  preferred?: CelestialType,
+  variantSeed?: string | number
+): CelestialType {
+  if (status === 'abandoned') return 'meteor';
+  const variants = getCelestialVariantsForDuration(durationMinutes);
+  if (preferred && variants.includes(preferred)) {
+    return preferred;
+  }
+  return determineCelestialType(durationMinutes, status, variantSeed);
 }
 
 export function getAstralRank(totalCompletedMinutes: number): AstralRank {
@@ -506,10 +649,20 @@ export function getCelestialCounts(sessions: FocusSession[]): Record<CelestialTy
   const counts: Record<CelestialType, number> = {
     meteor: 0,
     star: 0,
+    blue_dwarf: 0,
     sun: 0,
+    red_sun: 0,
+    white_dwarf: 0,
     jupiter: 0,
+    red_earth: 0,
+    venus: 0,
+    saturn: 0,
     nebula: 0,
+    rose_nebula: 0,
     wormhole: 0,
+    pulsar: 0,
+    galaxy: 0,
+    hypernova: 0,
   };
   for (const s of sessions) {
     counts[s.celestialType] = (counts[s.celestialType] || 0) + 1;
@@ -538,7 +691,8 @@ export function createSeedData(referenceDate: Date = new Date()): {
     taskTitle: string,
     sessionTags: string[],
     durationMinutes: number,
-    status: SessionStatus = 'completed'
+    status: SessionStatus = 'completed',
+    overrideType?: CelestialType
   ): FocusSession => {
     const dateKey = shiftDateKey(todayKey, -daysAgo);
     const d = parseDateKey(dateKey);
@@ -550,37 +704,37 @@ export function createSeedData(referenceDate: Date = new Date()): {
       durationMinutes,
       targetMinutes: durationMinutes,
       status,
-      celestialType: determineCelestialType(durationMinutes, status),
+      celestialType: overrideType ?? determineCelestialType(durationMinutes, status),
       dateKey,
       startedAtMs: d.getTime(),
     };
   };
 
   const sessions: FocusSession[] = [
-    // Today (Jupiter + Sun + North Star so today's sky immediately feels magical)
-    makeSession('seed-1', 0, 9, 'Refactor analytics aggregation hooks', ['Deep Work'], 45),
-    makeSession('seed-2', 0, 11, 'Draft weekly milestone review', ['Writing', 'Planning'], 25),
-    makeSession('seed-2b', 0, 13, 'Review pull request feedback', ['Deep Work'], 15),
-    // Yesterday (Nebula + Jupiter + Sun)
-    makeSession('seed-3', 1, 9, 'Component layout audit & typography pass', ['Design', 'Deep Work'], 60),
-    makeSession('seed-4', 1, 13, 'Read distributed systems chapter 4', ['Study'], 45),
-    makeSession('seed-5', 1, 16, 'Sprint backlog grooming', ['Planning'], 25),
-    // 2 days ago (Cosmic Wormhole + Sun + Fading Meteor)
-    makeSession('seed-6', 2, 10, 'Prototype interactive timeline canvas', ['Deep Work', 'Design'], 90),
-    makeSession('seed-7', 2, 15, 'Outline Q2 technical memo', ['Writing'], 30),
+    // Today (85m total: Red Earth + Red Sun + Blue Dwarf so today's sky immediately feels diverse!)
+    makeSession('seed-1', 0, 9, 'Refactor analytics aggregation hooks', ['Deep Work'], 45, 'completed', 'red_earth'),
+    makeSession('seed-2', 0, 11, 'Draft weekly milestone review', ['Writing', 'Planning'], 25, 'completed', 'red_sun'),
+    makeSession('seed-2b', 0, 13, 'Review pull request feedback', ['Deep Work'], 15, 'completed', 'blue_dwarf'),
+    // Yesterday (Rose Nebula + Clouded Venus + White Dwarf)
+    makeSession('seed-3', 1, 9, 'Component layout audit & typography pass', ['Design', 'Deep Work'], 60, 'completed', 'rose_nebula'),
+    makeSession('seed-4', 1, 13, 'Read distributed systems chapter 4', ['Study'], 45, 'completed', 'venus'),
+    makeSession('seed-5', 1, 16, 'Sprint backlog grooming', ['Planning'], 25, 'completed', 'white_dwarf'),
+    // 2 days ago (Quasar Pulsar 120m + Radiant Sun + Fading Meteor)
+    makeSession('seed-6', 2, 10, 'Prototype interactive timeline canvas', ['Deep Work', 'Design'], 120, 'completed', 'pulsar'),
+    makeSession('seed-7', 2, 15, 'Outline Q2 technical memo', ['Writing'], 30, 'completed', 'sun'),
     makeSession('seed-8', 2, 17, 'Quick inbox triage', ['Planning'], 12, 'abandoned'),
-    // 3 days ago (Jupiter + Nebula)
-    makeSession('seed-9', 3, 9, 'Study TypeScript compiler internals', ['Study'], 45),
-    makeSession('seed-10', 3, 14, 'Design icon grid and spacing tokens', ['Design'], 60),
-    // 4 days ago (Jupiter + Sun)
-    makeSession('seed-11', 4, 10, 'Write unit tests for state engine', ['Deep Work'], 50),
-    makeSession('seed-12', 4, 15, 'Draft product changelog', ['Writing'], 25),
-    // 5 days ago (Sun + Star)
-    makeSession('seed-13', 5, 11, 'Review research notes & citations', ['Study', 'Writing'], 35),
-    makeSession('seed-13b', 5, 16, 'Sketch mobile nav transitions', ['Design'], 20),
-    // 6 days ago (Wormhole + Sun)
-    makeSession('seed-14', 6, 9, 'Architecture sketch for sync queue', ['Deep Work', 'Planning'], 90),
-    makeSession('seed-15', 6, 14, 'Explore minimal dashboard layouts', ['Design'], 25),
+    // 3 days ago (Ringed Saturn + Astral Nebula)
+    makeSession('seed-9', 3, 9, 'Study TypeScript compiler internals', ['Study'], 45, 'completed', 'saturn'),
+    makeSession('seed-10', 3, 14, 'Design icon grid and spacing tokens', ['Design'], 60, 'completed', 'nebula'),
+    // 4 days ago (Banded Jupiter + Radiant Sun)
+    makeSession('seed-11', 4, 10, 'Write unit tests for state engine', ['Deep Work'], 50, 'completed', 'jupiter'),
+    makeSession('seed-12', 4, 15, 'Draft product changelog', ['Writing'], 25, 'completed', 'sun'),
+    // 5 days ago (Spiral Galaxy 180m + North Star)
+    makeSession('seed-13', 5, 11, 'Deep architecture & systems review', ['Study', 'Deep Work'], 180, 'completed', 'galaxy'),
+    makeSession('seed-13b', 5, 16, 'Sketch mobile nav transitions', ['Design'], 20, 'completed', 'star'),
+    // 6 days ago (Cosmic Wormhole + Red Sun)
+    makeSession('seed-14', 6, 9, 'Architecture sketch for sync queue', ['Deep Work', 'Planning'], 90, 'completed', 'wormhole'),
+    makeSession('seed-15', 6, 14, 'Explore minimal dashboard layouts', ['Design'], 25, 'completed', 'red_sun'),
   ];
 
   return { tags, sessions };

@@ -13,8 +13,11 @@ import {
   formatDateKey,
   formatMinutes,
   getAstralRank,
+  getCelestialCounts,
+  getCelestialVariantsForDuration,
   normalizeCelestialType,
   normalizeTagList,
+  resolvePreferredCelestialType,
   validateSessionDraft,
 } from './focusEngine';
 import type { FocusSession } from '../types/focus';
@@ -25,7 +28,36 @@ test('determineCelestialType maps focus durations to sky objects and abandoned t
   assert.equal(determineCelestialType(45, 'completed'), 'jupiter');
   assert.equal(determineCelestialType(60, 'completed'), 'nebula');
   assert.equal(determineCelestialType(90, 'completed'), 'wormhole');
+  assert.equal(determineCelestialType(120, 'completed'), 'pulsar');
+  assert.equal(determineCelestialType(180, 'completed'), 'galaxy');
+  assert.equal(determineCelestialType(240, 'completed'), 'hypernova');
   assert.equal(determineCelestialType(60, 'abandoned'), 'meteor');
+});
+
+test('same-tier celestial variants and preferred resolution work deterministically', () => {
+  const planetVariants = getCelestialVariantsForDuration(45);
+  assert.ok(planetVariants.includes('jupiter'));
+  assert.ok(planetVariants.includes('red_earth'));
+  assert.ok(planetVariants.includes('venus'));
+  assert.ok(planetVariants.includes('saturn'));
+
+  const sunVariants = getCelestialVariantsForDuration(30);
+  assert.ok(sunVariants.includes('sun'));
+  assert.ok(sunVariants.includes('red_sun'));
+  assert.ok(sunVariants.includes('white_dwarf'));
+
+  assert.equal(resolvePreferredCelestialType(45, 'completed', 'red_earth'), 'red_earth');
+  assert.equal(resolvePreferredCelestialType(45, 'completed', 'venus'), 'venus');
+  // Invalid tier override falls back safely to the duration tier default
+  assert.equal(resolvePreferredCelestialType(25, 'completed', 'hypernova'), 'sun');
+  assert.equal(resolvePreferredCelestialType(120, 'abandoned', 'pulsar'), 'meteor');
+
+  const seeded = createSeedData(new Date(2026, 11, 12, 12, 0, 0));
+  const counts = getCelestialCounts(seeded.sessions);
+  assert.ok(counts.red_earth >= 1);
+  assert.ok(counts.red_sun >= 1);
+  assert.ok(counts.pulsar >= 1);
+  assert.ok(counts.galaxy >= 1);
 });
 
 test('normalizeCelestialType migrates legacy stone types cleanly', () => {

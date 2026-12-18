@@ -1,14 +1,24 @@
 export type CelestialType =
   | 'meteor'
   | 'star'
+  | 'blue_dwarf'
   | 'sun'
+  | 'red_sun'
+  | 'white_dwarf'
   | 'jupiter'
+  | 'red_earth'
+  | 'venus'
+  | 'saturn'
   | 'nebula'
-  | 'wormhole';
+  | 'rose_nebula'
+  | 'wormhole'
+  | 'pulsar'
+  | 'galaxy'
+  | 'hypernova';
 
 export type SessionStatus = 'completed' | 'abandoned';
 
-export type NavTab = 'focus' | 'sanctuary' | 'analytics' | 'log';
+export type NavTab = 'focus' | 'tasks' | 'sanctuary' | 'analytics' | 'log';
 
 export interface FocusTag {
   id: string;
@@ -92,6 +102,7 @@ export interface SessionDraftInput {
   status: SessionStatus;
   dateKey: string;
   startedAtMs: number;
+  preferredCelestialType?: CelestialType;
 }
 
 export type ThemeMode = 'dark' | 'light';
@@ -119,6 +130,8 @@ export interface GoogleTaskList {
   updated?: string;
 }
 
+export type TaskPriority = 'high' | 'medium' | 'low';
+
 export interface GoogleTaskItem {
   id: string;
   title: string;
@@ -127,6 +140,29 @@ export interface GoogleTaskItem {
   due?: string;
   updated?: string;
   listId: string;
+}
+
+export interface TaskMetaOverride {
+  priority?: TaskPriority;
+  estimatedMinutes?: number;
+}
+
+export interface EnrichedGoogleTask extends GoogleTaskItem {
+  metaKey: string;
+  dateKey: string | null;
+  priority: TaskPriority;
+  estimatedMinutes: number;
+  isEstimatedDefault: boolean;
+}
+
+export interface WeekDayInfo {
+  dateKey: string;
+  shortDay: string;
+  dayName: string;
+  dayNumber: number;
+  monthLabel: string;
+  isToday: boolean;
+  isWeekend: boolean;
 }
 
 export type CelestialSkinId =

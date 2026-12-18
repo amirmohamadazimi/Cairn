@@ -105,7 +105,7 @@
         },
         "celestialType": {
           "type": "string",
-          "enum": ["meteor", "star", "sun", "jupiter", "nebula", "wormhole"],
+          "enum": ["meteor", "star", "blue_dwarf", "sun", "red_sun", "white_dwarf", "jupiter", "red_earth", "venus", "saturn", "nebula", "rose_nebula", "wormhole", "pulsar", "galaxy", "hypernova"],
           "description": "Celestial object earned in the sky for this focus session."
         },
         "dateKey": {

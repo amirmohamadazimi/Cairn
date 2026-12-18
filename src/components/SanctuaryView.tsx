@@ -84,7 +84,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
             Celestial Sanctuary
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Every focus session lights up a star, sun, Jupiter, nebula, or wormhole in your daily night sky.
+            Every focus session lights up a star, sun, planet, nebula, wormhole, pulsar, galaxy, or hypernova in your sky.
           </p>
         </div>
 
@@ -327,35 +327,39 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
 
           <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Celestial Compendium
+              Celestial Compendium ({COLLECTIBLE_CELESTIALS.length})
             </h3>
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1">
               {COLLECTIBLE_CELESTIALS.map((celestialType) => {
                 const meta = CELESTIAL_CATALOG[celestialType];
                 const count = celestialCounts[celestialType] || 0;
                 return (
                   <li
                     key={celestialType}
-                    className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                    className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${
+                      count > 0
+                        ? 'border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/50'
+                        : 'border-slate-100 dark:border-slate-800/70 opacity-65'
+                    }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <CelestialSwatch type={celestialType} size={26} skinId={skinId} />
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CelestialSwatch type={celestialType} size={24} skinId={skinId} />
                       <div className="min-w-0">
                         <p
                           className={`text-xs font-medium truncate ${
                             count > 0
                               ? 'text-slate-900 dark:text-slate-100'
-                              : 'text-slate-400 dark:text-slate-600'
+                              : 'text-slate-400 dark:text-slate-500'
                           }`}
                         >
                           {meta.name}
                         </p>
-                        <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
                           {meta.subtitle}
                         </p>
                       </div>
                     </div>
-                    <span className="font-mono tabular-nums text-xs font-medium text-slate-700 dark:text-slate-300">
+                    <span className="font-mono tabular-nums text-xs font-medium text-slate-700 dark:text-slate-300 shrink-0">
                       {count}
                     </span>
                   </li>

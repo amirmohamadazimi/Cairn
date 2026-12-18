@@ -53,11 +53,21 @@ const BODY_SPECS: Record<
   CelestialType | 'comet',
   { mass: number; radius: number; spinSpeed: number; sparkColor: string }
 > = {
+  hypernova: { mass: 185, radius: 42, spinSpeed: 1.05, sparkColor: '#FDE047' },
+  galaxy: { mass: 160, radius: 39, spinSpeed: 0.42, sparkColor: '#C4B5FD' },
+  pulsar: { mass: 140, radius: 35, spinSpeed: 1.55, sparkColor: '#67E8F9' },
   wormhole: { mass: 120, radius: 34, spinSpeed: 0.95, sparkColor: '#38BDF8' },
   nebula: { mass: 68, radius: 30, spinSpeed: 0.25, sparkColor: '#818CF8' },
+  rose_nebula: { mass: 70, radius: 30, spinSpeed: 0.28, sparkColor: '#F472B6' },
   sun: { mass: 88, radius: 25, spinSpeed: 0.45, sparkColor: '#FDBA74' },
+  red_sun: { mass: 94, radius: 27, spinSpeed: 0.38, sparkColor: '#F87171' },
+  white_dwarf: { mass: 98, radius: 21, spinSpeed: 0.85, sparkColor: '#E0F2FE' },
   jupiter: { mass: 46, radius: 24, spinSpeed: 0.32, sparkColor: '#FDE68A' },
+  saturn: { mass: 44, radius: 24, spinSpeed: 0.36, sparkColor: '#FDE68A' },
+  venus: { mass: 38, radius: 22, spinSpeed: 0.28, sparkColor: '#FCD34D' },
+  red_earth: { mass: 36, radius: 21, spinSpeed: 0.42, sparkColor: '#FB7185' },
   star: { mass: 16, radius: 17, spinSpeed: 0.6, sparkColor: '#FEF08A' },
+  blue_dwarf: { mass: 18, radius: 17, spinSpeed: 0.78, sparkColor: '#7DD3FC' },
   meteor: { mass: 9, radius: 11, spinSpeed: 1.1, sparkColor: '#CBD5E1' },
   comet: { mass: 8, radius: 8, spinSpeed: 1.8, sparkColor: '#5EEAD4' },
 };

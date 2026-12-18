@@ -3,6 +3,7 @@ import {
   Check,
   Coffee,
   Flame,
+  MessageCircle,
   Orbit,
   Palette,
   Pause,
@@ -10,6 +11,7 @@ import {
   Play,
   Plus,
   Radio,
+  RefreshCw,
   RotateCcw,
   SkipForward,
   Sparkles,
@@ -22,6 +24,7 @@ import { POMODORO_PRESETS } from '../hooks/useFocusTimer';
 import type { GoogleTasksState } from '../hooks/useGoogleTasks';
 import type {
   CelestialSkinId,
+  CelestialType,
   DailyGoalItem,
   FocusSession,
   FocusTag,
@@ -30,13 +33,14 @@ import type {
 import { CELESTIAL_SKINS, getCelestialSkin } from '../utils/celestialSkins';
 import {
   CELESTIAL_CATALOG,
-  determineCelestialType,
   formatClock,
   formatDateKey,
   formatMinutes,
   formatTimeOfDay,
+  getCelestialVariantsForDuration,
   MAX_TAGS_PER_SESSION,
   MAX_TASK_TITLE_LENGTH,
+  resolvePreferredCelestialType,
   sanitizeTagName,
 } from '../utils/focusEngine';
 import { CosmosCanvas, type CosmosCanvasHandle } from './CosmosCanvas';
@@ -45,7 +49,7 @@ import { GoogleTasksPanel } from './GoogleTasksPanel';
 import { CelestialSwatch } from './SkyIllustration';
 import type { FormattedAuthError } from '../utils/authErrors';
 
-const QUICK_LOG_PRESETS = [15, 25, 45, 50, 60, 90] as const;
+const QUICK_LOG_PRESETS = [15, 25, 45, 50, 60, 90, 120, 180, 240] as const;
 
 interface FocusViewProps {
   sessions: FocusSession[];
@@ -61,7 +65,7 @@ interface FocusViewProps {
   signingIn: boolean;
   authErrorDetails: FormattedAuthError | null;
   onConnectGoogle: () => Promise<void>;
-  onTryRedirectSignIn: () => Promise<void>;
+  onOpenTasksTab: () => void;
   onLogSession: (
     draft: SessionDraftInput
   ) => Promise<{ ok: true; session: FocusSession } | { ok: false; error: string }>;
@@ -90,7 +94,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
   signingIn,
   authErrorDetails,
   onConnectGoogle,
-  onTryRedirectSignIn,
+  onOpenTasksTab,
   onLogSession,
   onAddTag,
   onDeleteSession,
@@ -108,6 +112,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
   // Interactive physics & skin controls
   const [gravityEnabled, setGravityEnabled] = useState(true);
   const [showTrails, setShowTrails] = useState(true);
+  const [aliensEnabled, setAliensEnabled] = useState(true);
   const [showSkinMenu, setShowSkinMenu] = useState(false);
 
   // Selected celestial body in the sky
@@ -118,6 +123,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
   const [newTagInput, setNewTagInput] = useState('');
   const [showQuickLog, setShowQuickLog] = useState(false);
   const [quickMinutes, setQuickMinutes] = useState<number>(50);
+  const [quickVariant, setQuickVariant] = useState<CelestialType | undefined>(undefined);
   const [quickDateKey, setQuickDateKey] = useState<string>(todayKey);
   const [quickTitle, setQuickTitle] = useState('');
   const [quickError, setQuickError] = useState<string | null>(null);
@@ -205,9 +211,11 @@ export const FocusView: React.FC<FocusViewProps> = ({
       status: 'completed',
       dateKey: quickDateKey,
       startedAtMs: Date.now(),
+      preferredCelestialType: quickVariant,
     });
     if (result.ok) {
       setQuickTitle('');
+      setQuickVariant(undefined);
       setShowQuickLog(false);
       if (quickDateKey === todayKey) {
         setSelectedSessionId(result.session.id);
@@ -234,7 +242,26 @@ export const FocusView: React.FC<FocusViewProps> = ({
   const isRest = timer.phase === 'rest';
   const isFloating = timer.floatMode !== 'closed';
   const projectedCelestial = CELESTIAL_CATALOG[timer.projectedCelestialType];
-  const quickCelestialType = determineCelestialType(quickMinutes, 'completed');
+  const quickVariants = useMemo(
+    () => getCelestialVariantsForDuration(quickMinutes),
+    [quickMinutes]
+  );
+  const quickCelestialType = resolvePreferredCelestialType(
+    quickMinutes,
+    'completed',
+    quickVariant
+  );
+
+  const alienGoalContext = useMemo(
+    () => ({
+      completedMinutes: todayCompletedMinutes,
+      dailyGoalMinutes,
+      dailyGoalsTotal: todayGoals.length,
+      dailyGoalsDone: completedTodayGoals,
+      currentStreak,
+    }),
+    [todayCompletedMinutes, dailyGoalMinutes, todayGoals.length, completedTodayGoals, currentStreak]
+  );
 
   const miniRingR = 20;
   const miniRingCirc = 2 * Math.PI * miniRingR;
@@ -255,6 +282,8 @@ export const FocusView: React.FC<FocusViewProps> = ({
           onSelectSession={(s) => setSelectedSessionId(s ? s.id : null)}
           gravityEnabled={gravityEnabled}
           showTrails={showTrails}
+          aliensEnabled={aliensEnabled}
+          goalContext={alienGoalContext}
           phase={timer.phase}
           skinId={skinId}
           activePreview={
@@ -331,7 +360,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
               </div>
             ) : (
               <p className="hidden sm:block text-[11px] text-slate-400/90 px-1">
-                Drag &amp; fling any star, sun, Jupiter, or wormhole to slingshot it through gravity
+                Drag planets to collide · Tap any weird alien for a goal-based roast or pep talk
               </p>
             )}
           </div>
@@ -399,6 +428,30 @@ export const FocusView: React.FC<FocusViewProps> = ({
               >
                 <Radio className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
                 <span>Pulse</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!aliensEnabled) {
+                    setAliensEnabled(true);
+                  } else {
+                    skyRef.current?.nudgeAlien();
+                  }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setAliensEnabled((v) => !v);
+                }}
+                title="Make an alien roast or hype your progress (right-click to toggle)"
+                className={`inline-flex items-center gap-1.5 px-2 py-1.5 sm:px-2.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  aliensEnabled
+                    ? 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 hover:bg-emerald-500/25'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                }`}
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
+                <span className="hidden sm:inline">Aliens</span>
               </button>
 
               <button
@@ -497,14 +550,14 @@ export const FocusView: React.FC<FocusViewProps> = ({
         <div className="absolute bottom-4 left-0 right-0 z-10 px-3 sm:px-6">
           <div
             aria-label="Focus session controls"
-            className={`max-w-4xl mx-auto rounded-2xl border shadow-2xl p-3.5 sm:p-4 space-y-3 transition-colors ${
+            className={`max-w-5xl mx-auto rounded-2xl border shadow-2xl p-3.5 sm:p-4 space-y-3 transition-colors ${
               isRest
                 ? 'bg-[#120E28]/90 border-violet-500/40'
                 : 'bg-slate-950/88 border-slate-700/60'
             }`}
           >
-            {/* Row 1: Focus/Rest Switch + 50/10 Pomodoro Presets + Projected Celestial */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Row 1: Focus/Rest Switch + Pomodoro Presets + Projected Celestial */}
+            <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-start">
                 {/* Focus / Rest Phase Toggle */}
                 <div
@@ -595,7 +648,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                         type="button"
                         disabled={timer.timerState !== 'idle'}
                         onClick={() => timer.selectPreset(preset.focusMinutes, preset.restMinutes)}
-                        className={`px-2 py-1 sm:px-2.5 text-xs font-mono tabular-nums font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 ${
+                        className={`px-2 py-1 text-[11px] sm:text-xs font-mono tabular-nums font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 ${
                           active
                             ? isRest
                               ? 'bg-violet-400/20 text-violet-200 border-violet-400/50'
@@ -623,10 +676,27 @@ export const FocusView: React.FC<FocusViewProps> = ({
                 </label>
 
                 {!isRest ? (
-                  <div className="inline-flex items-center gap-1.5 text-slate-300">
+                  <button
+                    type="button"
+                    onClick={timer.cycleCelestialVariant}
+                    disabled={timer.availableCelestialVariants.length <= 1}
+                    title={
+                      timer.availableCelestialVariants.length > 1
+                        ? 'Click to switch between celestial variants for this duration'
+                        : projectedCelestial.subtitle
+                    }
+                    className={`inline-flex items-center gap-1.5 text-slate-300 rounded-lg px-2 py-1 transition-colors ${
+                      timer.availableCelestialVariants.length > 1
+                        ? 'hover:bg-slate-800/80 hover:text-white cursor-pointer'
+                        : 'cursor-default'
+                    }`}
+                  >
                     <CelestialSwatch type={timer.projectedCelestialType} size={20} skinId={skinId} />
                     <span className="whitespace-nowrap">Earns {projectedCelestial.name}</span>
-                  </div>
+                    {timer.availableCelestialVariants.length > 1 && (
+                      <RefreshCw className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
                 ) : (
                   <span className="text-violet-300 font-medium whitespace-nowrap">
                     {timer.restMinutes}m Pomodoro Rest
@@ -941,7 +1011,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
               signingIn={signingIn}
               authErrorDetails={authErrorDetails}
               onConnectGoogle={onConnectGoogle}
-              onTryRedirectSignIn={onTryRedirectSignIn}
+              onOpenTasksTab={onOpenTasksTab}
               onPickTaskForFocus={handleLoadTaskIntoTimer}
             />
           </div>
@@ -1041,20 +1111,19 @@ export const FocusView: React.FC<FocusViewProps> = ({
                     <button
                       key={mins}
                       type="button"
-                      onClick={() => setQuickMinutes(mins)}
+                      onClick={() => {
+                        setQuickMinutes(mins);
+                        setQuickVariant(undefined);
+                      }}
                       className={`px-2.5 py-1 text-xs font-mono tabular-nums rounded-md border transition-colors ${
                         quickMinutes === mins
                           ? 'bg-slate-900 dark:bg-teal-500 text-white dark:text-slate-950 border-slate-900 dark:border-teal-500'
                           : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                       }`}
                     >
-                      {mins}m
+                      {mins >= 120 && mins % 60 === 0 ? `${mins / 60}h` : `${mins}m`}
                     </button>
                   ))}
-                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 ml-2">
-                    <CelestialSwatch type={quickCelestialType} size={18} skinId={skinId} />
-                    <span>{CELESTIAL_CATALOG[quickCelestialType].name}</span>
-                  </span>
                 </div>
 
                 <button
@@ -1064,6 +1133,30 @@ export const FocusView: React.FC<FocusViewProps> = ({
                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Log &amp; add to sky</span>
                 </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Body:
+                </span>
+                {quickVariants.map((variant) => {
+                  const active = quickCelestialType === variant;
+                  return (
+                    <button
+                      key={variant}
+                      type="button"
+                      onClick={() => setQuickVariant(variant)}
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 text-xs rounded-md border transition-colors ${
+                        active
+                          ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-500 text-teal-800 dark:text-teal-200'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400'
+                      }`}
+                    >
+                      <CelestialSwatch type={variant} size={18} skinId={skinId} />
+                      <span>{CELESTIAL_CATALOG[variant].name}</span>
+                    </button>
+                  );
+                })}
               </div>
               {quickError && (
                 <p role="alert" className="text-xs text-red-600 dark:text-red-400">

@@ -134,7 +134,7 @@ service cloud.firestore {
         && data.celestialType is string
         && data.celestialType.size() >= 1
         && data.celestialType.size() <= 20
-        && data.celestialType in ['meteor', 'star', 'sun', 'jupiter', 'nebula', 'wormhole']
+        && data.celestialType in ['meteor', 'star', 'blue_dwarf', 'sun', 'red_sun', 'white_dwarf', 'jupiter', 'red_earth', 'venus', 'saturn', 'nebula', 'rose_nebula', 'wormhole', 'pulsar', 'galaxy', 'hypernova']
         && data.dateKey is string
         && data.dateKey.size() == 10
         && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
